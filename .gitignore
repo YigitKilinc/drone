@@ -1,0 +1,28 @@
+# ==============================================================================
+# Git Ignore - Autonomous Voice-Controlled Drone Project
+# ==============================================================================
+
+# External large cloned repositories & dependencies
+PX4-Autopilot/
+Micro-XRCE-DDS-Agent/
+deps/
+
+# Python Virtual Environments & Packages
+venv/
+env/
+.env
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# ROS 2 Build, Install, and Log artifacts
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+
+# Temporary / Scratch Files
+test.txt
+*.swp
+*~
+.DS_Store
