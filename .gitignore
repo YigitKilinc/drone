@@ -6,6 +6,12 @@
 PX4-Autopilot/
 Micro-XRCE-DDS-Agent/
 deps/
+llm/llama.cpp/
+
+# AI / STT Model Weights (large binary files)
+models/
+llm/models/
+*.gguf
 
 # Python Virtual Environments & Packages
 venv/
@@ -21,8 +27,10 @@ ros2_ws/build/
 ros2_ws/install/
 ros2_ws/log/
 
-# Temporary / Scratch Files
+# Temporary / Scratch / Log Files
 test.txt
+pipeline.log
+llm/.test_write
 *.swp
 *~
 .DS_Store
