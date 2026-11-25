@@ -34,3 +34,13 @@ llm/.test_write
 *.swp
 *~
 .DS_Store
+
+# --- Eski klasorden eklenenler ---
+ros2_ws/src/px4_ros_com/
+*.safetensors
+*.part
+*.egg-info/
+*.key
+secrets*
+.vscode/
+.idea/
