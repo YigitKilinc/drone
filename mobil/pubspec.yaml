@@ -1,0 +1,25 @@
+name: drone_voice_control
+description: Sesli komutla drone kontrol mobil uygulaması - Gazebo Sim & ROS 2 uyumlu
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.2.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  speech_to_text: ^7.0.0
+  flutter_tts: ^4.2.5
+  web_socket_channel: ^3.0.1
+  shared_preferences: ^2.3.4
+  cupertino_icons: ^1.0.8
+  record: ^7.1.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

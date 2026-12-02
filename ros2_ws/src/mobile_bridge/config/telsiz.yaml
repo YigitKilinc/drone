@@ -1,0 +1,14 @@
+# telsiz_koprusu parametreleri
+telsiz_koprusu:
+  ros__parameters:
+    host: 0.0.0.0              # tüm ağ arayüzleri (telefon aynı Wi-Fi'de)
+    port: 8765
+    yol: /telsiz
+    token: ""                  # boş = her açılışta rastgele (terminalde adresle birlikte basılır)
+    stt_acik: true             # Whisper (llm/09_stt_motoru.py) yüklensin mi
+    stt_model_yolu: ""         # boş = llm/models/whisper-small
+    stt_motoru_yolu: ""        # boş = kaynak ağacında llm/09_stt_motoru.py aranır
+    en_uzun_konusma_s: 30.0
+    baglanti_koparsa_dur: true # operatör telsizi koparsa (komut verdiyse) drone durdurulur
+    olum_s: 3.0                # telefondan bu kadar ses gelmezse bağlantı ölü
+    komut_bekleme_s: 20.0      # parser bu sürede komut üretmezse 'anlaşılmadı'
