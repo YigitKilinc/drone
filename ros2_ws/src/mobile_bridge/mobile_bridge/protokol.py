@@ -53,10 +53,11 @@ def ses_parcasi_coz(cerceve: bytes) -> Optional[Tuple[int, int, bytes]]:
 
 
 # ------------------------------------------------------------------ executor durumu -> protokol
-# Executor (mission_executor) ve parser büyük harfli durumlar yayınlar.
-YURUTME_DURUMLARI = {'KALKIYOR', 'YURUTULUYOR', 'INIYOR', 'EVE_DONUYOR'}
-DURGUN_DURUMLAR = {'HAVADA', 'BEKLEMEDE'}       # bir adım/görev bitti (sırada başka adım olabilir)
-RED_DURUMLARI = {'REDDEDILDI': 'reddedildi', 'HATA': 'hata'}
+# mission_executor ve command_parser küçük harfli, llm/05_parser_node büyük harfli yayınlar.
+YURUTME_DURUMLARI = {'kabul', 'yurutuyor', 'KALKIYOR', 'YURUTULUYOR', 'INIYOR', 'EVE_DONUYOR'}
+DURGUN_DURUMLAR = {'tamamlandi', 'HAVADA', 'BEKLEMEDE'}   # bir adım bitti (sırada başka adım olabilir)
+RED_DURUMLARI = {'reddedildi': 'reddedildi', 'hata': 'hata', 'REDDEDILDI': 'reddedildi', 'HATA': 'hata'}
+ACIL_DURUMLARI = {'acil_dur', 'ACIL_DURDURULDU'}
 
 
 # ------------------------------------------------------------------ komut açıklaması
@@ -74,7 +75,6 @@ def adim_aciklamasi(a: Dict[str, Any]) -> str:
     k = a.get('komut', '')
     yon = _YONLER.get(a.get('yon', ''), a.get('yon', ''))
     metre = a.get('metre', 0.0)
-    ek = f" ({_sayi(a['hiz'])} m/s)" if a.get('hiz') and k not in ('hiz_ayarla',) else ''
     metin = {
         'kalk': lambda: f"{_sayi(metre)} m'ye kalk" if metre else 'kalk',
         'in': lambda: 'in',
@@ -88,11 +88,11 @@ def adim_aciklamasi(a: Dict[str, Any]) -> str:
         'yakin_yere_git': lambda: f"en yakın {a.get('tur', '?')} noktasına git",
         'yere_git': lambda: f"{a.get('ad', '?')} konumuna git",
         'bekle': lambda: f"{_sayi(a.get('saniye'))} sn bekle",
-        'hiz_ayarla': lambda: f"hızı {_sayi(a.get('hiz'))} m/s yap",
+        'hiz_ayarla': lambda: f"hızı {_sayi(a.get('mps'))} m/s yap",
         'eve_don': lambda: 'eve dön',
         'dur': lambda: 'dur',
     }.get(k, lambda: k or '?')()
-    return metin + ek
+    return metin
 
 
 def adimlar_aciklamasi(adimlar: Iterable[Dict[str, Any]]) -> str:
@@ -101,7 +101,7 @@ def adimlar_aciklamasi(adimlar: Iterable[Dict[str, Any]]) -> str:
 
 # DroneCommand -> sözlük (yalnızca dolu alanlar)
 _METIN_ALANLARI = ('komut', 'yon', 'tur', 'ad')
-_SAYI_ALANLARI = ('metre', 'derece', 'enlem', 'boylam', 'saniye', 'hiz')
+_SAYI_ALANLARI = ('metre', 'derece', 'enlem', 'boylam', 'saniye', 'mps')
 
 
 def adim_sozlugu(cmd) -> Dict[str, Any]:

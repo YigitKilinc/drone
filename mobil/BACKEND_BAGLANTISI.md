@@ -14,10 +14,11 @@ Telefon ──ws://<PC>:8765/telsiz──> telsiz_koprusu ──> /voice/text, /
 
 ```bash
 # 1) PX4 SITL ve MicroXRCEAgent (kök README)
-# 2) Yürütücü (ya da harita ile: ros2 launch map_tools harita_bringup.launch.py)
-ros2 run mission_executor executor
-# 3) Parser
-python3 llm/05_parser_node.py
+# 2) Yürütücü
+ros2 launch drone_bringup executor.launch.py
+# 3) Parser (llm/05_parser_node.py ile AYNI ANDA çalıştırma)
+ros2 launch drone_bringup parser.launch.py
+# (harita komutları için 2 + 3 yerine: ros2 launch drone_bringup harita.launch.py)
 # 4) Telsiz köprüsü (Whisper'ı da yükler)
 ros2 launch mobile_bridge telsiz.launch.py            # token her açılışta rastgele
 ros2 launch mobile_bridge telsiz.launch.py token:=GIZLI   # sabit token

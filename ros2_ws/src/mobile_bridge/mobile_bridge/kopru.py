@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
 
 from mobile_bridge.protokol import (
-    DURGUN_DURUMLAR, ORNEK_BAYT, ORNEKLEME_HZ, PROTOKOL_SURUMU, RED_DURUMLARI, YURUTME_DURUMLARI,
+    ACIL_DURUMLARI, DURGUN_DURUMLAR, ORNEK_BAYT, ORNEKLEME_HZ, PROTOKOL_SURUMU, RED_DURUMLARI, YURUTME_DURUMLARI,
     adimlar_aciklamasi, json_coz, json_yaz, ses_parcasi_coz,
 )
 
@@ -343,7 +343,7 @@ class Kopru:
             return
         tur = self.aktif
 
-        if durum == 'ACIL_DURDURULDU':
+        if durum in ACIL_DURUMLARI:
             for o, zaman in self._acil_bekleyen:
                 zaman.cancel()
                 self._yolla(o, 'geri_bildirim', acil=True, durum='acil_dur', mesaj=mesaj)

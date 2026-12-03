@@ -220,6 +220,26 @@ def test_kendi_acil_mesaji_komut_sayilmaz():
     calistir(s)
 
 
+def test_yerel_yurutucu_durumlari():
+    """mission_executor'ın küçük harfli durumları: tur kapanır, ACİL DUR onaylanır."""
+    async def s(port, kopru, ros):
+        t = await Telefon().baglan(port)
+        await t.merhaba()
+        t.yolla('metin', id=5, metin='20 metre yüksel')
+        await bir_an()
+        kopru.ros_komut([{'komut': 'yuksel', 'metre': 20.0}], '20 m yüksel', 'hizli_yol', False)
+        assert (await t.al())['tip'] == 'komut'
+        for durum in ('kabul', 'yurutuyor', 'tamamlandi'):
+            kopru.ros_geri_bildirim(durum, durum)
+        assert [(await t.al())['durum'] for _ in range(3)] == ['yurutuyor'] * 3
+        assert (await t.al()) == {'tip': 'geri_bildirim', 'id': 5, 'durum': 'tamamlandi', 'mesaj': ''}
+        t.yolla('acil_dur')
+        await bir_an()
+        kopru.ros_geri_bildirim('acil_dur', 'duruyorum')
+        assert (await t.al()) == {'tip': 'geri_bildirim', 'acil': True, 'durum': 'acil_dur', 'mesaj': 'duruyorum'}
+    calistir(s, bitis_sessizlik_s=0.1)
+
+
 # ------------------------------------------------------------------ ACİL DUR
 def test_acil_dur_onayi_ve_zaman_asimi():
     async def s(port, kopru, ros):
@@ -340,9 +360,10 @@ def test_bekci_sessiz_operatoru_dusurur():
 # ------------------------------------------------------------------ protokol yardımcıları
 def test_aciklama_ve_ses_parcasi():
     assert adimlar_aciklamasi([{'komut': 'kalk', 'metre': 3.0}, {'komut': 'don', 'derece': -45.0},
-                               {'komut': 'git_yon', 'yon': 'ileri', 'metre': 20.0, 'hiz': 6.94},
+                               {'komut': 'git_yon', 'yon': 'ileri', 'metre': 20.0},
+                               {'komut': 'hiz_ayarla', 'mps': 6.0},
                                {'komut': 'yere_git', 'ad': 'armada'}]) == \
-        "3 m'ye kalk → sola 45° dön → ileri 20 m git (6.94 m/s) → armada konumuna git"
+        "3 m'ye kalk → sola 45° dön → ileri 20 m git → hızı 6 m/s yap → armada konumuna git"
     assert ses_parcasi_coz(struct.pack('<II', 7, 3) + b'\x01\x00') == (7, 3, b'\x01\x00')
     assert ses_parcasi_coz(b'\x00\x01') is None
     assert ses_parcasi_coz(struct.pack('<II', 7, 3) + b'\x01') is None      # tek bayt PCM
