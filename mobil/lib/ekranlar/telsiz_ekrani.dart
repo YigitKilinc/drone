@@ -4,11 +4,6 @@ import '../bilesenler/acil_dur_dugmesi.dart';
 import '../bilesenler/ptt_dugmesi.dart';
 import '../durum/modeller.dart';
 
-/// Faz 1: Telsiz ekranının iskeleti.
-///
-/// Henüz bağlantı, mikrofon ya da yer istasyonu yok. Tuşa basıp bırakınca
-/// ne kadar basılı tutulduğu listeye yazılır; böylece bas-konuş tuşunun
-/// "dokunduğun anda" tepki verdiğini görebilirsin.
 class TelsizEkrani extends StatefulWidget {
   const TelsizEkrani({super.key});
 

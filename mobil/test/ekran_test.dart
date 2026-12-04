@@ -6,7 +6,6 @@ void main() {
     await tester.pumpWidget(const TelsizUygulamasi());
     expect(find.text('BAS KONUŞ'), findsOneWidget);
 
-    // Parmağı tuşa koy: uzun basma beklemeden hemen "KONUŞ" olmalı.
     final parmak = await tester.startGesture(tester.getCenter(find.text('BAS KONUŞ')));
     await tester.pump();
     expect(find.text('KONUŞ'), findsOneWidget);

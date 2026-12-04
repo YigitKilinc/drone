@@ -27,7 +27,7 @@ void main() {
     test('640 baytlık (20 ms) parçalar + kalan', () {
       final p = PcmParcalayici();
       expect(p.ekle(Uint8List(500)), isEmpty);
-      final parcalar = p.ekle(Uint8List(1000)); // 1500 bayt -> 2 parça, 220 kalan
+      final parcalar = p.ekle(Uint8List(1000));
       expect(parcalar.map((e) => e.length), [640, 640]);
       expect(p.bosalt()!.length, 220);
       expect(p.bosalt(), isNull);

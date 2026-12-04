@@ -7,9 +7,8 @@ import 'package:drone_voice_control/protokol/mesajlar.dart';
 void main() {
   group('ikili ses çerçevesi', () {
     test('ORTAK TEST VEKTÖRÜ (Python tarafında da aynı bayt dizisi)', () {
-      // id = 0x01020304, sıra = 7, PCM = [9, 8]
       final c = sesParcasi(0x01020304, 7, Uint8List.fromList([9, 8]));
-      expect(c, [4, 3, 2, 1, 7, 0, 0, 0, 9, 8]); // little-endian: en düşük bayt önce
+      expect(c, [4, 3, 2, 1, 7, 0, 0, 0, 9, 8]);
     });
     test('20 ms = 640 bayt; ms -> bayt hep çift sayı', () {
       expect(parcaBayt, 640);
@@ -28,7 +27,7 @@ void main() {
       expect(jsonCoz('bozuk'), isNull);
       expect(jsonCoz('{"x":1}'), isNull);
       expect(jsonCoz('[1,2]'), isNull);
-      expect(jsonCoz(Uint8List(3)), isNull); // ikili çerçeve JSON değildir
+      expect(jsonCoz(Uint8List(3)), isNull);
     });
   });
 

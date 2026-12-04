@@ -5,21 +5,19 @@ import 'dart:typed_data';
 
 import 'sohbet_modelleri.dart';
 
-/// Mesajı LLM uygulamasına yollar, cevabı olay akışı olarak döndürür.
-/// Testlerde sahtesi kullanılır.
 abstract class SohbetServisi {
   Stream<SohbetOlayi> gonder({required String id, required String mesaj, required String kaynak});
 
-  /// Ham ses (16 kHz mono PCM16) -> yazı. İnternet yokken backend'deki STT.
-  /// Başarısızlıkta istisna fırlatır; boş sonuç null döner.
   Future<String?> sesiYaziyaCevir(Uint8List pcm16);
 }
 
-/// POST {adres}/chat  ->  text/event-stream (SSE). Sözleşme: SOHBET_API.md
+abstract class AcilDurdurabilir {
+  Future<void> acilDur();
+}
+
 class HttpSohbetServisi implements SohbetServisi {
   HttpSohbetServisi(this.adres);
 
-  /// Her istekte okunur: ayarlardan değişince yeniden başlatmaya gerek kalmaz.
   final String Function() adres;
 
   @override
@@ -56,7 +54,7 @@ class HttpSohbetServisi implements SohbetServisi {
       final govde = utf8.encode(jsonEncode({'id': id, 'mesaj': mesaj, 'kaynak': kaynak}));
       istek.headers
         ..contentType = ContentType.json
-        ..contentLength = govde.length // chunked yerine Content-Length: basit sunucular da okuyabilsin
+        ..contentLength = govde.length
         ..set(HttpHeaders.acceptHeader, 'text/event-stream');
       istek.add(govde);
       final cevap = await istek.close();
@@ -66,17 +64,17 @@ class HttpSohbetServisi implements SohbetServisi {
       }
       var bitti = false;
       await for (final satir in cevap.transform(utf8.decoder).transform(const LineSplitter())) {
-        if (!satir.startsWith('data:')) continue; // yorum / boş satır / event: alanı
+        if (!satir.startsWith('data:')) continue;
         try {
           final o = SohbetOlayi.fromJson(jsonDecode(satir.substring(5).trim()) as Map<String, dynamic>);
           if (o == null) continue;
           yield o;
           if (o is BittiOlayi || o is HataOlayi) bitti = true;
         } on FormatException {
-          continue; // bozuk satırı atla
+          continue;
         }
       }
-      if (!bitti) yield const BittiOlayi(); // sunucu "bitti" göndermeden kapattı
+      if (!bitti) yield const BittiOlayi();
     } on SocketException catch (e) {
       yield HataOlayi('Sunucuya ulaşılamadı: ${e.message}');
     } on TimeoutException {

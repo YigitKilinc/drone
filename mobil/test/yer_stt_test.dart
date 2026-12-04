@@ -28,7 +28,6 @@ Ortam kur({bool yerStt = true, bool internet = false, Ayarlar ayarlar = const Ay
   return (k: k, b: b, m: m, g: g);
 }
 
-/// İkili çerçeveyi çöz: [id][sıra][PCM]
 ({int id, int sira, int uzunluk, int ilkBayt}) coz(Uint8List c) {
   final v = ByteData.sublistView(c);
   return (
@@ -51,13 +50,13 @@ void main() {
     final o = kur();
     await pumpEventQueue();
     expect(o.m.acik, isTrue, reason: 'ön kayıt için mikrofon açık');
-    o.m.besle(1000, deger: 7); // tuştan ÖNCE 1 sn: sadece son 300 ms tutulmalı
+    o.m.besle(1000, deger: 7);
     expect(o.b.ses, isEmpty, reason: 'tuşa basılmadan ses telefondan ÇIKMAZ');
 
     await o.k.pttBasla();
     expect(o.b.tipler, ['ptt_basla']);
     final id = o.b.giden.first['id'] as int;
-    o.m.besle(1000, deger: 9); // tuşa basılıyken 1 sn
+    o.m.besle(1000, deger: 9);
     await o.k.pttBirak();
 
     final parcalar = o.b.ses.map(coz).toList();

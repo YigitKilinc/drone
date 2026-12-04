@@ -23,7 +23,6 @@ class SahteBaglanti implements TelsizBaglantisi {
   @override
   String? sonHata;
 
-  /// Sunucudan mesaj gelmiş gibi yap.
   void gelsin(Map<String, dynamic> m) {
     if (m['tip'] == 'hos_geldin') _durum.value = BaglantiDurumu.bagli;
     _mesajlar.add(m);
@@ -102,7 +101,6 @@ class SahteMikrofon implements SesKaynagi {
   @override
   Future<void> kapat() async => _veri = null;
 
-  /// [ms] kadar ses besle; her bayt [deger].
   void besle(int ms, {int deger = 1}) {
     final n = 16000 * 2 * ms ~/ 1000;
     _veri?.call(Uint8List(n)..fillRange(0, n, deger));

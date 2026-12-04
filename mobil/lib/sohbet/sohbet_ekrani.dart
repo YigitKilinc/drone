@@ -17,7 +17,6 @@ ThemeData sohbetTemasi() => ThemeData(
   useMaterial3: true,
 );
 
-/// ChatGPT tarzı sohbet: üstte geçmiş, altta [metin alanı][mikrofon][gönder].
 class SohbetEkrani extends StatefulWidget {
   const SohbetEkrani({super.key, required this.kontrolcu});
 
@@ -47,7 +46,6 @@ class _SohbetEkraniState extends State<SohbetEkrani> {
     super.dispose();
   }
 
-  /// Yeni mesaj / yeni satır gelince listenin sonuna in.
   void _asagiKaydir() {
     final uzunluk = k.mesajlar.fold<int>(0, (t, m) => t + m.satirlar.length + 1);
     if (uzunluk == _sonUzunluk) return;
@@ -173,7 +171,6 @@ class _Bos extends StatelessWidget {
   );
 }
 
-/// Tek mesaj: kullanıcı sağda koyu baloncuk, asistan solda baloncuksuz.
 class MesajGorunumu extends StatelessWidget {
   const MesajGorunumu({super.key, required this.mesaj});
 
@@ -245,7 +242,6 @@ class MesajGorunumu extends StatelessWidget {
   }
 }
 
-/// "Yazıyor" göstergesi: yanıp sönen nokta.
 class _Yaziyor extends StatefulWidget {
   const _Yaziyor();
 
@@ -276,7 +272,6 @@ class _YaziyorState extends State<_Yaziyor> with SingleTickerProviderStateMixin 
   );
 }
 
-/// Alt çubuk: sol metin alanı (konuşma buraya yazılır), sağ altta mikrofon + gönder.
 class _Yazici extends StatelessWidget {
   const _Yazici({required this.k});
 
@@ -300,7 +295,7 @@ class _Yazici extends StatelessWidget {
                   controller: k.metin,
                   minLines: 1,
                   maxLines: 5,
-                  textInputAction: TextInputAction.send, // klavyedeki Enter de gönderir
+                  textInputAction: TextInputAction.send,
                   onSubmitted: (_) => k.gonder(),
                   style: const TextStyle(fontSize: 16),
                   decoration: InputDecoration(
@@ -347,7 +342,6 @@ class _Mikrofon extends StatelessWidget {
   );
 }
 
-/// Yazı varsa ↑ (gönder), cevap akarken ■ (durdur).
 class _GonderDugmesi extends StatelessWidget {
   const _GonderDugmesi({required this.k});
 

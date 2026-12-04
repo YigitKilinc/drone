@@ -5,18 +5,14 @@ import 'package:record/record.dart';
 
 import '../protokol/mesajlar.dart';
 
-/// Ham PCM kaynağı (testlerde sahtesi kullanılır).
 abstract class SesKaynagi {
   bool get acik;
   Future<bool> izinIste();
 
-  /// 16 kHz mono PCM16 akışını başlatır; her parça [veri]'ye gelir.
   Future<void> ac(void Function(Uint8List veri) veri, {bool gurultuBastirma});
   Future<void> kapat();
 }
 
-/// `record` paketi ile mikrofon. Android'de VOICE_RECOGNITION kaynağı
-/// (tanıma için ayarlanmış, düz frekans yanıtı) kullanılır.
 class Mikrofon implements SesKaynagi {
   final AudioRecorder _kayitci = AudioRecorder();
   StreamSubscription<Uint8List>? _abonelik;

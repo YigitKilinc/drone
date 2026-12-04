@@ -1,9 +1,7 @@
-/// Sohbet arayüzünün veri tipleri. Drone bilgisi TUTMAZ: yalnızca metin.
 library;
 
 enum MesajRolu { kullanici, asistan }
 
-/// Asistan cevabının durumu: akıyor (yazılıyor), tamam, hata, durduruldu.
 enum MesajDurumu { akiyor, tamam, hata, durduruldu }
 
 class SohbetMesaji {
@@ -20,12 +18,9 @@ class SohbetMesaji {
   final String id;
   final MesajRolu rol;
 
-  /// Kullanıcıda tek satır; asistanda her adım ayrı satır
-  /// ("Kalkış yapılıyor", "100 m'ye yükseliyorum", ...).
   final List<String> satirlar;
   MesajDurumu durum;
 
-  /// klavye | ses (kullanıcı mesajı nasıl girildi)
   final String kaynak;
   final DateTime zaman;
 
@@ -44,7 +39,6 @@ class SohbetMesaji {
     id: j['id'] as String,
     rol: MesajRolu.values.asNameMap()[j['rol']] ?? MesajRolu.asistan,
     satirlar: [for (final s in (j['satirlar'] as List? ?? const [])) s as String],
-    // Kayıttan yüklenen "akıyor" mesaj yarım kalmıştır.
     durum: switch (MesajDurumu.values.asNameMap()[j['durum']]) {
       null || MesajDurumu.akiyor => MesajDurumu.durduruldu,
       final d => d,
@@ -54,11 +48,9 @@ class SohbetMesaji {
   );
 }
 
-/// Sunucudan gelen olaylar (bkz. SOHBET_API.md).
 sealed class SohbetOlayi {
   const SohbetOlayi();
 
-  /// Bilinmeyen tip null döner (ileriye uyumluluk).
   static SohbetOlayi? fromJson(Map<String, dynamic> j) => switch (j['tip']) {
     'adim' => AdimOlayi(j['metin'] as String? ?? ''),
     'parca' => ParcaOlayi(j['metin'] as String? ?? ''),
@@ -68,13 +60,11 @@ sealed class SohbetOlayi {
   };
 }
 
-/// Yeni bir adım satırı ("20 metre yükseliyorum").
 class AdimOlayi extends SohbetOlayi {
   const AdimOlayi(this.metin);
   final String metin;
 }
 
-/// Mevcut satırın devamı (LLM token akışı).
 class ParcaOlayi extends SohbetOlayi {
   const ParcaOlayi(this.metin);
   final String metin;

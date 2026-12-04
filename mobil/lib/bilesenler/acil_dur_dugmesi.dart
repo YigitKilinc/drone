@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-/// Her zaman görünen ACİL DUR. Tek dokunuş, onay sormaz.
 class AcilDurDugmesi extends StatelessWidget {
   const AcilDurDugmesi({super.key, required this.onBasildi, this.etkin = true});
 

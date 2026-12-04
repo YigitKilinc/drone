@@ -1,9 +1,3 @@
-/// Bağlantı adresi: QR koddan ya da elle girilen metinden çözülür.
-///
-/// Kabul edilenler:
-///   ws://192.168.1.5:8765/telsiz?token=ABC   (köprünün QR kodu)
-///   192.168.1.5:8765                         (token ayrıca girilir)
-///   192.168.1.5                              (port 8765 varsayılır)
 library;
 
 class BaglantiAdresi {
@@ -12,14 +6,11 @@ class BaglantiAdresi {
   static const int varsayilanPort = 8765;
   static const String varsayilanYol = '/telsiz';
 
-  /// Token içermeyen WebSocket adresi.
   final Uri uri;
   final String token;
 
-  /// QR / paylaşım için tam metin.
   String get tamMetin => uri.replace(queryParameters: {'token': token}).toString();
 
-  /// [girdi] çözülemezse null. [token] verilirse adresteki token'ın yerine geçer.
   static BaglantiAdresi? coz(String girdi, {String? token}) {
     var metin = girdi.trim();
     if (metin.isEmpty) return null;

@@ -56,20 +56,17 @@ void main() {
     expect(find.text('Ne yapmamı istersin?'), findsOneWidget);
     expect(find.text('10 metre yüksel'), findsNothing);
 
-    // Mikrofona bas: canlı metin soldaki alana yazılır
     await tester.tap(find.byKey(const Key('mikrofon')));
     await tester.pump();
     expect(k.dinliyor, isTrue);
     expect(find.text('20 metre'), findsOneWidget, reason: 'ara sonuç alanda');
 
-    // Tekrar bas: bitir, son metin alanda; gönderilmedi
     await tester.tap(find.byKey(const Key('mikrofon')));
     await tester.pump();
     expect(k.dinliyor, isFalse);
     expect(find.text('20 metre yüksel'), findsOneWidget);
     expect(s.istekler, isEmpty);
 
-    // Gönder
     await tester.tap(find.byKey(const Key('gonder')));
     await tester.pump();
     expect(s.istekler.single, {'mesaj': '20 metre yüksel', 'kaynak': 'ses'});
@@ -77,9 +74,8 @@ void main() {
     expect(find.text('20 metre yüksel'), findsOneWidget, reason: 'kullanıcı baloncuğu');
     expect(find.byKey(const Key('yaziyor')), findsOneWidget);
 
-    // Sunucudan adım adım cevap
     s.akis.add(const AdimOlayi('Motorlar çalışıyor'));
-    s.akis.add(const AdimOlayi('')); // boş satır açıp token ile doldur
+    s.akis.add(const AdimOlayi(''));
     s.akis.add(const ParcaOlayi('20 metreye '));
     s.akis.add(const ParcaOlayi('yükseliyorum'));
     await tester.pump();

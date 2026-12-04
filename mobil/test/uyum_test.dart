@@ -1,5 +1,3 @@
-/// Gerçek Dart istemcisi <-> gerçek Python köprüsü.
-/// Çalıştırmak için: ./scripts/uyum_testi.sh  (TELSIZ_UYUM_URL yoksa atlanır)
 library;
 
 import 'dart:async';
@@ -38,7 +36,6 @@ void main() {
     expect(k.rol, 'operator');
     await bekle(() => istemci.pingMs != null, 'ping ölçümü');
 
-    // Faz 5: drone reposunun gerçek hızlı yolu JSON üretir, sanal drone yürütür
     k.metinGonder('kalk');
     final kalk = k.kartlar.first;
     await bekle(() => kalk.durum == KartDurumu.tamamlandi, 'kalk tamamlandı');
@@ -47,7 +44,6 @@ void main() {
     ]);
     expect(kalk.komutKaynagi, 'hizli_yol');
 
-    // Faz 10: sanal drone telemetrisi (bridge_node'daki PX4 telemetrisiyle aynı alanlar)
     await bekle(() => k.telemetri.havada, 'telemetri: havada');
     expect(k.telemetri.irtifa, 10.0);
     expect(k.telemetri.mod, 'OFFBOARD');
@@ -70,12 +66,11 @@ void main() {
     final anlamsiz = k.kartlar.first;
     await bekle(() => anlamsiz.durum == KartDurumu.anlasilmadi, 'anlaşılmadı');
 
-    // Faz 8: bas-konuş -> ham ses (ikili çerçeveler) -> köprü (sahte STT) -> gerçek parser
     expect(k.yerSttVar, isTrue);
     await k.pttBasla();
     final sesli = k.kartlar.first;
     for (var i = 0; i < 50; i++) {
-      mikrofon.besle(20, deger: 3); // gerçek zamanlı: 20 ms'de bir parça
+      mikrofon.besle(20, deger: 3);
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
     await k.pttBirak();
@@ -86,7 +81,6 @@ void main() {
       {'komut': 'yuksel', 'metre': 20.0},
     ]);
 
-    // Faz 6: ACİL DUR köprüden herkese yankılanır
     k.acilDur();
     await bekle(() => (k.bildirim ?? '').startsWith('ACİL DUR ('), 'acil dur yankısı');
     await k.kopar();

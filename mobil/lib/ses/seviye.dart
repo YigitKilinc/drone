@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-/// PCM16 parçasının ses seviyesi, arayüz için 0..1 (yaklaşık -60..0 dBFS).
 double sesSeviyesi(Uint8List pcm) {
   final n = pcm.length ~/ 2;
   if (n == 0) return 0;

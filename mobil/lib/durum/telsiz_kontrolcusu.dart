@@ -16,14 +16,6 @@ import '../ses/seviye.dart';
 import 'komut_aciklama.dart';
 import 'modeller.dart';
 
-/// Uygulamanın beyni (Faz 4: bağlantı; 5: kartlar; 6: ACİL DUR; 7: telefon STT;
-/// Faz 8: ham ses akışı ve iki STT modu; Faz 10: telemetri ve sesli yanıt).
-///
-/// Yer STT modu  : tuşa basınca ptt_basla + ön kayıt (300 ms) + canlı 20 ms
-///                 parçalar; bırakınca +son kayıt (150 ms) ve ptt_bitti.
-/// Telefon modu  : tuşa basınca cihaz tanıyıcısı dinler; bırakınca metin gider.
-/// Her iki modda da metni ANLAMA işi (normalize, hızlı yol, LLM, güvenlik)
-/// yer istasyonundaki command_parser + mission_executor'da kalır.
 class TelsizKontrolcusu extends ChangeNotifier {
   TelsizKontrolcusu({
     required this.baglanti,
@@ -48,16 +40,11 @@ class TelsizKontrolcusu extends ChangeNotifier {
   final Duration enKisaBasma;
   final int enFazlaKart;
   final Future<bool> Function() _internetKontrolu;
-  /// null: yalnızca bağlanınca bir kez kontrol et; verilirse düzenli yinele.
   final Duration? internetAraligi;
   Timer? _internetZamanlayici;
 
-  /// Telefonun internet erişimi var mı? (Wi-Fi yer istasyonuna bağlı olsa bile
-  /// internet olmayabilir.) Otomatik modda: internet varsa telefon STT,
-  /// yoksa yer istasyonundaki STT + LLM.
   bool internetVar;
 
-  /// Gerçek kontrol: DNS çözümü. Ek paket gerektirmez.
   static Future<bool> internetVarMi() async {
     try {
       final r = await InternetAddress.lookup('google.com').timeout(const Duration(seconds: 3));
@@ -71,11 +58,10 @@ class TelsizKontrolcusu extends ChangeNotifier {
     final yeni = await _internetKontrolu();
     if (yeni == internetVar) return;
     internetVar = yeni;
-    await _onKayitDurumunuUygula(); // mod değişti: ön kayıt mikrofonunu aç/kapat
+    await _onKayitDurumunuUygula();
     notifyListeners();
   }
 
-  /// Değiştirmek için ayarlariGuncelle() kullan (mikrofon ve TTS de güncellenir).
   Ayarlar ayarlar;
   late final StreamSubscription<Map<String, dynamic>> _abonelik;
 
@@ -88,10 +74,8 @@ class TelsizKontrolcusu extends ChangeNotifier {
   double seviye = 0;
   String? kismiMetin;
 
-  /// Son PX4 telemetrisi (köprü 2 Hz gönderir).
   Telemetri telemetri = const Telemetri();
 
-  /// Üst şeritte gösterilen son önemli uyarı (telsiz koptu, acil dur, hata...).
   String? bildirim;
 
   final HalkaTampon _onKayit = HalkaTampon(msToBayt(300));
@@ -108,17 +92,13 @@ class TelsizKontrolcusu extends ChangeNotifier {
   bool get bagli => baglantiDurumu == BaglantiDurumu.bagli;
   bool get komutVerebilir => bagli && rol == 'operator';
 
-  /// Bu oturumda en az bir kez bağlanıldı mı? (Kopunca bağlan ekranına atmamak için.)
   bool bagliOldu = false;
 
-  /// Otomatik modda internet varsa telefon (Google), yoksa ve sunucuda STT
-  /// varsa yer istasyonu (çevrimdışı faster-whisper + yerel LLM).
   SttModu get etkinMod => switch (ayarlar.sttModu) {
     SttModu.otomatik => (!internetVar && yerSttVar) ? SttModu.yer : SttModu.telefon,
     final m => m,
   };
 
-  // ------------------------------------------------------------------ bağlantı
   Future<void> baglan(BaglantiAdresi adres) => baglanti.baglan(adres, izleyici: ayarlar.izleyici);
 
   Future<void> kopar() async {
@@ -145,7 +125,6 @@ class TelsizKontrolcusu extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ------------------------------------------------------------------ ayarlar
   Future<void> ayarlariGuncelle(Ayarlar yeni) async {
     ayarlar = yeni;
     if (geriBildirim case final CihazGeriBildirimci g) {
@@ -157,8 +136,6 @@ class TelsizKontrolcusu extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Ön kayıt için mikrofon yer STT modunda, bağlıyken sürekli açık kalır
-  /// (veri telefondan çıkmaz; yalnızca son 300 ms halka tamponda tutulur).
   Future<void> _onKayitDurumunuUygula() async {
     final gerekli = bagli && rol == 'operator' && etkinMod == SttModu.yer && ayarlar.onKayit;
     if (gerekli && !mikrofon.acik) {
@@ -184,11 +161,10 @@ class TelsizKontrolcusu extends ChangeNotifier {
     if (mikrofon.acik) await mikrofon.kapat();
   }
 
-  // ------------------------------------------------------------------ bas-konuş
   Future<void> pttBasla() async {
     if (!komutVerebilir || ptt != PttDurumu.bos) return;
     geriBildirim.titresim(Titresim.basla);
-    unawaited(geriBildirim.sustur()); // telsizde konuşan araya girer: TTS sussun
+    unawaited(geriBildirim.sustur());
     final kart = _yeniKart('ses');
     _aktif = kart;
     _basmaZamani = DateTime.now();
@@ -233,7 +209,7 @@ class TelsizKontrolcusu extends ChangeNotifier {
     if (ptt != PttDurumu.dinliyor || kart == null) return;
     final basma = _basmaZamani ?? DateTime.now();
     if (DateTime.now().difference(basma) < enKisaBasma) {
-      await pttIptal(); // cebe sürtünme, yanlış dokunuş
+      await pttIptal();
       return;
     }
     geriBildirim.titresim(Titresim.birak);
@@ -242,7 +218,6 @@ class TelsizKontrolcusu extends ChangeNotifier {
     notifyListeners();
 
     if (etkinMod == SttModu.yer) {
-      // Son hece kesilmesin: tuştan sonra biraz daha kayıt.
       await Future<void>.delayed(Duration(milliseconds: ayarlar.sonKayitMs));
       _akitiyor = false;
       final kalan = _parcalayici.bosalt();
@@ -305,7 +280,7 @@ class TelsizKontrolcusu extends ChangeNotifier {
       for (final p in _parcalayici.ekle(veri)) {
         _sesYolla(kart.id, p);
       }
-      if (_sira * 0.02 > enUzunKonusmaS) unawaited(pttBirak()); // en uzun konuşma sınırı
+      if (_sira * 0.02 > enUzunKonusmaS) unawaited(pttBirak());
     } else if (ayarlar.onKayit) {
       _onKayit.ekle(veri);
     }
@@ -314,9 +289,6 @@ class TelsizKontrolcusu extends ChangeNotifier {
 
   void _sesYolla(int id, Uint8List pcm) => baglanti.sesGonder(sesParcasi(id, _sira++, pcm));
 
-  // ------------------------------------------------------------------ yazılı komut, acil
-  /// Yazıyla ya da hızlı tuşla komut. Ses gibi command_parser'dan geçer
-  /// (normalize, hızlı yol, LLM, güvenlik); telefon komutu kendisi YORUMLAMAZ.
   void metinGonder(String metin, {String giris = 'klavye'}) {
     final temiz = metin.trim();
     if (!komutVerebilir || temiz.isEmpty) return;
@@ -329,7 +301,6 @@ class TelsizKontrolcusu extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// ACİL DUR: STT ve LLM'e uğramadan /drone/emergency_stop. İzleyici de verebilir.
   void acilDur() {
     if (!bagli) {
       _bildir('bağlantı yok: ACİL DUR gönderilemedi!');
@@ -340,7 +311,6 @@ class TelsizKontrolcusu extends ChangeNotifier {
     _bildir('ACİL DUR gönderildi');
   }
 
-  // ------------------------------------------------------------------ gelen mesajlar
   void _mesaj(Map<String, dynamic> m) {
     final id = m['id'] as int?;
     final kart = id == null ? null : _kartBul(id);
@@ -361,7 +331,6 @@ class TelsizKontrolcusu extends ChangeNotifier {
           ..duyulan = m['metin'] as String?
           ..sttKaynagi = m['kaynak'] as String?
           ..sttMs = m['stt_ms'] as int?;
-        // Mesajlar sırasız gelebilir: komut zaten geldiyse durumu geri çekme.
         if (k.durum case KartDurumu.dinleniyor || KartDurumu.isleniyor) k.durum = KartDurumu.duyuldu;
       case 'komut':
         final k = kart ?? _uzakKart(id);
@@ -415,7 +384,7 @@ class TelsizKontrolcusu extends ChangeNotifier {
     switch (durum) {
       case 'yurutuyor':
         kart.durum = KartDurumu.yurutuyor;
-        unawaited(geriBildirim.soyle(mesaj)); // "20 metre yükseliyorum"
+        unawaited(geriBildirim.soyle(mesaj));
       case 'tamamlandi':
         kart.durum = KartDurumu.tamamlandi;
       case 'reddedildi':
@@ -426,7 +395,6 @@ class TelsizKontrolcusu extends ChangeNotifier {
     }
   }
 
-  // ------------------------------------------------------------------ yardımcılar
   KonusmaKarti _yeniKart(String giris) {
     _sonId = (_sonId + 1) % 4000000000;
     final kart = KonusmaKarti(id: _sonId, giris: giris);
@@ -435,7 +403,6 @@ class TelsizKontrolcusu extends ChangeNotifier {
     return kart;
   }
 
-  /// Başka bir operatörün (izleyiciyken) ya da id'siz gelen komut için kart.
   KonusmaKarti _uzakKart(int? id) {
     final kart = KonusmaKarti(id: id ?? -DateTime.now().millisecondsSinceEpoch, giris: 'uzak');
     kartlar.insert(0, kart);
@@ -467,7 +434,6 @@ class TelsizKontrolcusu extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Kart başlığı: komut varsa okunur hali, yoksa duyulan metin.
   static String kartBasligi(KonusmaKarti k) =>
       k.adimlar.isNotEmpty ? adimlarAciklamasi(k.adimlar) : (k.duyulan ?? '…');
 

@@ -1,47 +1,72 @@
-# Mobil ↔ backend bağlantısı (rosbridge)
+# Mobil ↔ yer istasyonu bağlantısı (telsiz köprüsü)
 
-Uygulama backend'e `rosbridge` (WebSocket, port 9090) ile bağlanır. Backend koduna ek gerekmez.
-`SOHBET_API.md`'deki HTTP sözleşmesi artık kullanılmıyor.
+Telefon, bilgisayardaki **telsiz köprüsüne** (`ros2_ws/src/mobile_bridge`) tek bir WebSocket ile
+bağlanır. Telefon ROS'u, topic adlarını, komut şemasını ya da yürütücünün durum adlarını
+**bilmez**; hepsini köprü çevirir. (Eskiden rosbridge ile ROS'a doğrudan bağlanıyordu; o yol ve
+`mobil_kopru/ses_koprusu.py` kaldırıldı. `SOHBET_API.md`'deki HTTP sözleşmesi de kullanılmıyor.)
+
+```
+Telefon ──ws://<PC>:8765/telsiz──> telsiz_koprusu ──> /voice/text, /voice/stt ──> parser ──> executor
+          (token + 1 sn ping)                      <── /drone/command, /drone/feedback
+```
 
 ## Çalıştırma
 
 ```bash
 # 1) PX4 SITL ve MicroXRCEAgent (kök README)
 # 2) Yürütücü
-ros2 launch mission_executor drone_bringup.launch.py
-# 3) Parser (llm/ klasörü; aynı anda command_parser paketini ÇALIŞTIRMA)
-python3 llm/05_parser_node.py
-# 4) Ses köprüsü (internet yokken telefondan ses için)
-python3 mobil_kopru/ses_koprusu.py
-# 5) rosbridge
-ros2 launch rosbridge_server rosbridge_websocket_launch.xml
+ros2 launch drone_bringup executor.launch.py
+# 3) Parser (llm/05_parser_node.py ile AYNI ANDA çalıştırma)
+ros2 launch drone_bringup parser.launch.py
+# (harita komutları için 2 + 3 yerine: ros2 launch drone_bringup harita.launch.py)
+# 4) Telsiz köprüsü (Whisper'ı da yükler)
+ros2 launch mobile_bridge telsiz.launch.py            # token her açılışta rastgele
+ros2 launch mobile_bridge telsiz.launch.py token:=GIZLI   # sabit token
 ```
 
-Uygulamada sağ üst menü → Sunucu adresi: `ws://<bilgisayar-ip>:9090`
-(emülatörde varsayılan `ws://10.0.2.2:9090`).
+Köprü açılınca terminale telefonun gireceği adresi basar:
 
-## Konular
+```
+📻 Telsiz köprüsü hazır. Telefonda "Sunucu adresi" olarak gir:
+   ws://192.168.1.20:8765/telsiz?token=Ab3dE9xY
+```
 
-| Yön | Konu | Tip |
-|---|---|---|
-| telefon → | `/voice/text` | `std_msgs/String` |
-| → telefon | `/drone/feedback` | `drone_interfaces/Feedback` |
-| ACİL DUR → | `/drone/command` | `CommandList`, komut `dur` |
+Uygulamada sağ üst menü → **Sunucu adresi** → bu satırın tamamını gir. (Diyalogdaki örnek
+`ws://...:9090` eski rosbridge adresidir; port **8765** ve `?token=` gerekir.)
 
-## İnternet yokken ses
+## Protokol (özet — tamamı: `ros2_ws/src/mobile_bridge/mobile_bridge/protokol.py`)
 
-Kayıt uzunluğu sınırı yoktur. Telefon sesi `/mobil/ses` ile 10 sn'lik parçalar halinde gönderir; köprü `~/drone_mobil_sesleri/` altına WAV kaydeder,
-`llm/09_stt_motoru.py` ile çevirir ve metni `/mobil/stt_sonuc` ile döndürür. Metin yazı
-alanına düşer; **gönder**'e basılmadan komut çalışmaz. Kayıtlar kendiliğinden silinmez.
+| Telefon → köprü | Köprü → telefon |
+|---|---|
+| `merhaba {surum, token, rol}` | `hos_geldin {rol, yer_stt, ...}` / `hata {kod: yetkisiz}` |
+| `metin {id, metin, kaynak}` | `komut {id, aciklama}` → `geri_bildirim {id, durum, mesaj}` |
+| `ptt_basla {id, yalnizca_stt}` + ikili ses + `ptt_bitti` | `isleniyor` → `duyuldu {id, metin}` / `anlasilmadi` |
+| `acil_dur` | `geri_bildirim {acil: true, durum: acil_dur \| hata}` |
+| `ping {t}` (1 sn'de bir) | `pong {t}` |
 
-İnternet varken bir kez kurulmalı (sonra çevrimdışı çalışır):
+`geri_bildirim.durum`: `yurutuyor`, `tamamlandi`, `reddedildi`, `hata`, `bilgi`, `telsiz_koptu`.
 
-- `faster-whisper` Python paketi (motor `updated_drone/venv` klasörüne de bakar)
-- Whisper small modeli, `llm/models/whisper-small/` klasörüne
+## Ses (STT)
 
-Telefon ve bilgisayar aynı yerel ağda olmalı; internet gerekmez.
+- **İnternet varken:** telefonun kendi tanıyıcısı (Android/iOS) yazıya çevirir.
+- **İnternet yokken:** telefon ham sesi (16 kHz mono PCM16, 20 ms parçalar) köprüye yollar;
+  köprü `llm/09_stt_motoru.py` (faster-whisper, `llm/models/whisper-small`) ile çevirir.
+  Ses **diske kaydedilmez** (eski köprü `~/drone_mobil_sesleri/` altına WAV yazıyordu).
+
+İki durumda da metin önce yazı alanına düşer; **gönder**'e basılmadan komut çalışmaz.
 
 ## Güvenlik
 
-rosbridge'de kimlik doğrulama yoktur: aynı ağdaki herkes drone'a komut gönderebilir.
-Yalnızca güvendiğin, kapalı bir ağda kullan.
+- **Token:** yanlış token ile bağlanan reddedilir.
+- **Tek operatör:** komutu yalnızca ilk bağlanan telefon verir; diğerleri *izleyici*dir
+  (yalnızca ACİL DUR).
+- **Telsiz koptu → dur:** komut vermiş telefondan 3 sn ping gelmezse (Wi-Fi koptu, uygulama
+  kapandı) köprü drone'u durdurur (`baglanti_koparsa_dur`, `olum_s` parametreleri).
+- Bağlantı şifresizdir (`ws://`): yalnızca güvendiğin yerel ağda kullan.
+
+## Testler
+
+```bash
+python3 -m pytest ros2_ws/src/mobile_bridge/test     # köprü (gerçek soket, sahte ROS)
+cd mobil && flutter test                             # uygulama (önce flutter pub get)
+```

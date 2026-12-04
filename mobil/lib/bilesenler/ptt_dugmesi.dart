@@ -2,10 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../durum/modeller.dart';
 
-/// Büyük bas-konuş tuşu.
-///
-/// Listener (pointer down/up) kullanılır: GestureDetector.onLongPress
-/// ~500 ms bekledikten sonra tetiklenir ve ilk kelime kaybolur.
 class PttDugmesi extends StatefulWidget {
   const PttDugmesi({
     super.key,
@@ -20,7 +16,6 @@ class PttDugmesi extends StatefulWidget {
 
   final PttDurumu durum;
 
-  /// Mikrofon seviyesi 0..1 (halka kalınlığı).
   final double seviye;
   final bool etkin;
   final VoidCallback basildi;

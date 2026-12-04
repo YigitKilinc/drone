@@ -1,0 +1,13 @@
+telsiz_koprusu:
+  ros__parameters:
+    host: 0.0.0.0
+    port: 8765
+    yol: /telsiz
+    token: ""
+    stt_acik: true
+    stt_model_yolu: ""
+    stt_motoru_yolu: ""
+    en_uzun_konusma_s: 30.0
+    baglanti_koparsa_dur: true
+    olum_s: 3.0
+    komut_bekleme_s: 20.0

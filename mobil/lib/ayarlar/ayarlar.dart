@@ -2,7 +2,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../durum/modeller.dart';
 
-/// Kullanıcı ayarları (telefonda saklanır). Her fazda yeni ayarlar eklenir.
 class Ayarlar {
   const Ayarlar({
     this.sunucuAdresi = '',
@@ -21,25 +20,19 @@ class Ayarlar {
   final String sunucuAdresi;
   final String token;
 
-  /// Sadece izle (komut veremez).
   final bool izleyici;
 
-  /// Telefonda tanımada internetsiz (cihaz üstü) tanıma iste.
   final bool cevrimdisiTanima;
 
-  /// Konuşma tanıma dili.
   final String dil;
 
   final SttModu sttModu;
 
-  /// Yer STT modunda mikrofonu açık tutup tuştan önceki 300 ms'yi de gönder.
   final bool onKayit;
 
-  /// Tuş bırakıldıktan sonra son hece kesilmesin diye kayda devam süresi.
   final int sonKayitMs;
   final bool gurultuBastirma;
 
-  /// Faz 10: "yükseliyorum", "reddedildi" gibi durumları Türkçe seslendir.
   final bool sesliYanit;
   final bool titresim;
 
@@ -69,8 +62,6 @@ class Ayarlar {
   );
 }
 
-/// shared_preferences: telefonda anahtar-değer olarak kalıcı saklama
-/// (Android'de SharedPreferences, iOS'ta NSUserDefaults).
 class AyarDeposu {
   static Future<Ayarlar> yukle() async {
     final p = await SharedPreferences.getInstance();

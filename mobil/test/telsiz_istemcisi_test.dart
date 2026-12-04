@@ -7,7 +7,6 @@ import 'package:drone_voice_control/baglanti/telsiz_istemcisi.dart';
 import 'package:drone_voice_control/durum/modeller.dart';
 import 'package:drone_voice_control/protokol/baglanti_adresi.dart';
 
-/// Test içinde gerçek bir WebSocket sunucusu (dart:io).
 class TestSunucusu {
   late HttpServer _http;
   final List<Object> gelen = [];

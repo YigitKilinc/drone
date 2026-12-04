@@ -1,8 +1,3 @@
-/// LLM / hızlı yol JSON adımını okunur Türkçeye çevirir (kart başlığı için).
-///
-///   {"komut":"yuksel","metre":20}               -> "20 m yüksel"
-///   {"komut":"git_yon","yon":"kuzey","metre":50} -> "kuzeye 50 m git"
-/// Şema: ros2_ws/src/command_parser/command_parser/schema.py
 library;
 
 const _yonler = {
@@ -58,7 +53,6 @@ String adimAciklamasi(Map<String, dynamic> adim) {
 
 String adimlarAciklamasi(List<Map<String, dynamic>> adimlar) => adimlar.map(adimAciklamasi).join(' → ');
 
-/// Komutun nereden geldiği (command_parser kaynak alanı).
 String kaynakEtiketi(String? kaynak) => switch (kaynak) {
   'hizli_yol' => 'HIZLI YOL',
   'llm' => 'LLM',

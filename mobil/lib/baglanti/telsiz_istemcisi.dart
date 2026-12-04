@@ -8,12 +8,10 @@ import '../durum/modeller.dart';
 import '../protokol/baglanti_adresi.dart';
 import '../protokol/mesajlar.dart';
 
-/// Yer istasyonuyla bağlantı (testlerde sahtesi kullanılır).
 abstract class TelsizBaglantisi {
   ValueListenable<BaglantiDurumu> get durum;
   Stream<Map<String, dynamic>> get mesajlar;
 
-  /// Son ölçülen gidiş-dönüş süresi.
   int? get pingMs;
   String? get sonHata;
 
@@ -25,10 +23,6 @@ abstract class TelsizBaglantisi {
 
 typedef KanalAcici = WebSocketChannel Function(Uri uri);
 
-/// WebSocket istemcisi:
-///  - açılışta "merhaba" (token + rol), "hos_geldin" gelince bağlı sayılır
-///  - 1 sn'de bir ping; 4 sn hiç mesaj gelmezse bağlantı ölü sayılır
-///  - kopunca 1, 2, 4, 8 sn aralıklarla yeniden bağlanır (kullanıcı koparmadıkça)
 class TelsizIstemcisi implements TelsizBaglantisi {
   TelsizIstemcisi({
     KanalAcici? kanalAcici,
@@ -113,7 +107,6 @@ class TelsizIstemcisi implements TelsizBaglantisi {
         if (t is int) pingMs = DateTime.now().millisecondsSinceEpoch - t;
       case 'hata':
         if (m['kod'] == 'yetkisiz' || m['kod'] == 'surum') {
-          // Token yanlışsa tekrar denemenin anlamı yok.
           sonHata = m['mesaj'] as String?;
           _istenen = false;
         }

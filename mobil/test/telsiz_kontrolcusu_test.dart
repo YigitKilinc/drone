@@ -68,7 +68,6 @@ void main() {
     expect(k.bildirim, 'token hatalı');
   });
 
-  // ---------------------------------------------------------------- Faz 5
   test('yazılı komut: metin gider, JSON komut kartı doldurur', () {
     final b = SahteBaglanti();
     final k = bagliKontrolcu(b);
@@ -159,7 +158,6 @@ void main() {
     expect(k.kartlar.single.giris, 'uzak');
   });
 
-  // ---------------------------------------------------------------- Faz 6
   test('izleyici konuşamaz ama ACİL DUR verebilir', () {
     final b = SahteBaglanti();
     final g = SahteGeriBildirim();
@@ -219,7 +217,6 @@ void main() {
     expect(k.kartlar.first.sebep, contains('ACİL DUR'));
   });
 
-  // ---------------------------------------------------------------- Faz 7
   test('bas-konuş: tanıyıcı dinler, bırakınca METİN gider', () async {
     final b = SahteBaglanti();
     final t = SahteTanima();
@@ -276,7 +273,7 @@ void main() {
     );
     b.gelsin({'tip': 'hos_geldin', 'rol': 'operator'});
     await k.pttBasla();
-    await k.pttBirak(); // 250 ms'den kısa
+    await k.pttBirak();
     expect(b.giden, isEmpty);
     expect(k.kartlar, isEmpty);
     expect(t.dinliyor, isFalse);

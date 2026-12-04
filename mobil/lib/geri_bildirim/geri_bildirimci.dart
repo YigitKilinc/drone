@@ -1,8 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
-/// Kullanıcıya sesli (Faz 10: Türkçe TTS) ve dokunsal geri bildirim.
-/// Arayüz: testlerde sahtesi kullanılır.
 abstract class GeriBildirimci {
   Future<void> soyle(String metin);
   Future<void> sustur();
@@ -11,9 +9,6 @@ abstract class GeriBildirimci {
 
 enum Titresim { basla, birak, kabul, red, acil }
 
-/// Telefonun kendi Türkçe sesi (iOS AVSpeechSynthesizer / Android TextToSpeech)
-/// ve titreşim motoru (HapticFeedback). Türkçe ses paketi cihazda yoksa
-/// sessizce yalnızca titreşim çalışır.
 class CihazGeriBildirimci implements GeriBildirimci {
   CihazGeriBildirimci({this.sesAcik = true, this.titresimAcik = true}) {
     _tts.setLanguage('tr-TR');
@@ -28,7 +23,7 @@ class CihazGeriBildirimci implements GeriBildirimci {
   @override
   Future<void> soyle(String metin) async {
     if (!sesAcik || metin.isEmpty) return;
-    await _tts.stop(); // yeni haber eskisini keser: telsizde sıra beklemek yok
+    await _tts.stop();
     await _tts.speak(metin);
   }
 

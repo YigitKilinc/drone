@@ -2,16 +2,12 @@ import 'dart:typed_data';
 
 import '../protokol/mesajlar.dart';
 
-/// Mikrofondan gelen değişken boyutlu veriyi sabit 20 ms'lik (640 bayt)
-/// parçalara böler. Küçük, eşit parçalar = tuş bırakıldığında yolda kalan
-/// ses en az olur.
 class PcmParcalayici {
   PcmParcalayici({this.parcaBoyu = parcaBayt});
 
   final int parcaBoyu;
   final BytesBuilder _birikim = BytesBuilder(copy: true);
 
-  /// Tamamlanan parçaları döndürür; artan kısım bir sonraki çağrıya kalır.
   List<Uint8List> ekle(Uint8List veri) {
     _birikim.add(veri);
     if (_birikim.length < parcaBoyu) return const [];
@@ -26,7 +22,6 @@ class PcmParcalayici {
     return parcalar;
   }
 
-  /// Kalan veriyi (çift bayta kırpılmış) son parça olarak verir.
   Uint8List? bosalt() {
     final kalan = _birikim.takeBytes();
     final cift = kalan.length - kalan.length % ornekBayt;
