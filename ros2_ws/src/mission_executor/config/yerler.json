@@ -1,0 +1,35 @@
+{
+  "_aciklama": [
+    "Çevrimdışı yer rehberi: yer adı -> enlem/boylam (WGS84). İnternet kullanılmaz.",
+    "takma_adlar: kullanıcının söyleyebileceği biçimler (küçük harf, eksiz). 'armadaya git' -> 'armada' eşleşir.",
+    "tur: 'en yakın X'e git' (yakin_yere_git) için kategori: hastane|eczane|benzinlik|polis|itfaiye|okul|park|market.",
+    "Gerçek yerlerin koordinatları YAKLAŞIKTIR; gerçek uçuştan önce mutlaka doğrulanmalıdır.",
+    "'TEST' ile başlayan noktalar UYDURMADIR: yalnızca simülasyonda (ankara.sdf, orijin 39.9120/32.8080) geofence içinde denemek içindir.",
+    "Not: safety.py'deki geofence (GEOFENCE_YARICAP=300 m, kalkış noktasına göre) uzak yerleri zaten reddeder."
+  ],
+  "yerler": [
+    {"ad": "Armada AVM", "takma_adlar": ["armada", "armada avm", "armada alışveriş merkezi"],
+     "enlem": 39.9135, "boylam": 32.8096, "not": "yaklaşık"},
+    {"ad": "Anıtkabir", "takma_adlar": ["anıtkabir", "anıt kabir"],
+     "enlem": 39.9251, "boylam": 32.8369, "not": "yaklaşık"},
+    {"ad": "Kızılay Meydanı", "takma_adlar": ["kızılay", "kızılay meydanı"],
+     "enlem": 39.9208, "boylam": 32.8541, "not": "yaklaşık"},
+    {"ad": "Atakule", "takma_adlar": ["atakule"],
+     "enlem": 39.8856, "boylam": 32.8558, "not": "yaklaşık"},
+    {"ad": "ODTÜ", "takma_adlar": ["odtü", "odtu", "odtü kampüsü", "orta doğu teknik üniversitesi"],
+     "enlem": 39.8917, "boylam": 32.7840, "not": "yaklaşık"},
+
+    {"ad": "TEST Hastanesi A", "tur": "hastane", "takma_adlar": [],
+     "enlem": 39.9135, "boylam": 32.8065, "not": "uydurma test noktası"},
+    {"ad": "TEST Hastanesi B", "tur": "hastane", "takma_adlar": [],
+     "enlem": 39.9105, "boylam": 32.8100, "not": "uydurma test noktası"},
+    {"ad": "TEST Eczanesi", "tur": "eczane", "takma_adlar": [],
+     "enlem": 39.9128, "boylam": 32.8090, "not": "uydurma test noktası"},
+    {"ad": "TEST Benzinliği", "tur": "benzinlik", "takma_adlar": [],
+     "enlem": 39.9112, "boylam": 32.8058, "not": "uydurma test noktası"},
+    {"ad": "TEST Marketi", "tur": "market", "takma_adlar": [],
+     "enlem": 39.9100, "boylam": 32.8075, "not": "uydurma test noktası"},
+    {"ad": "TEST Parkı", "tur": "park", "takma_adlar": [],
+     "enlem": 39.9140, "boylam": 32.8085, "not": "uydurma test noktası"}
+  ]
+}

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Telsiz köprüsü: ros2 launch mobile_bridge telsiz.launch.py [token:=GIZLI]"""
+# -*- coding: utf-8 -*-
+"""telsiz köprüsü: ros2 launch mobile_bridge telsiz.launch.py [token:=GIZLI]"""
 
 import os
 

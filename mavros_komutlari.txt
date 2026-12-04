@@ -1,0 +1,133 @@
+# ==============================================================================
+# mavros hazir drone kontrol komutlari ve calisma mantigi
+# ==============================================================================
+
+1. biz bu projede mavros kullandik mi?
+------------------------------------------------------------------------------
+hayir, bu projede mavros kullanmadik.
+bunun yerine px4 v1.14 ve v1.15 ile gelen resmi ve en modern iletisim protokolü
+olan microros / uxrce-dds (microxrceagent) ve px4_msgs mimarisini kullandik.
+
+farki nedir?
+- mavros (eski nesil): ros mesajlarini mavlink seriyel paketlerine cevirir.
+  arada fazladan bir mavlink cevirici katman oldugu icin gecikme (latency)
+  daha yuksektir ve enu (east-north-up) koordinat sistemi kullanir.
+- uxrce-dds (bizim kullandigimiz): px4'ün kendi ic bellegindeki uorb mesaj
+  veriyoluna dogrudan baglanir. ros 2 ile dds uzerinden sifir cevirme kaybiyla,
+  mikrosaniye seviyesinde iletisim saglar ve havacilik standardi olan ned
+  (north-east-down) koordinat sistemini kullanir.
+
+
+2. mavros'ta hazir olan temel servisler ve komutlar
+------------------------------------------------------------------------------
+
+a) motorlari calistirma / durdurma (arm / disarm)
+- servis: /mavros/cmd/arming
+- tip: mavros_msgs/srv/commandbool
+- gorevi: dronun motorlarini ucus oncesi aktiflestirir veya durdurur.
+- nasil cagrilir (terminal):
+  ros2 service call /mavros/cmd/arming mavros_msgs/srv/commandbool "{value: true}"
+- kod icinde (python):
+  client = node.create_client(commandbool, '/mavros/cmd/arming')
+  req = commandbool.request()
+  req.value = true
+  client.call_async(req)
+
+b) ucus modu degistirme (set mode)
+- servis: /mavros/set_mode
+- tip: mavros_msgs/srv/setmode
+- gorevi: dronun modunu offboard, auto.land, auto.rtl gibi modlara gecirir.
+- nasil cagrilir (terminal):
+  ros2 service call /mavros/set_mode mavros_msgs/srv/setmode "{custom_mode: 'offboard'}"
+- kod icinde (python):
+  client = node.create_client(setmode, '/mavros/set_mode')
+  req = setmode.request()
+  req.custom_mode = 'offboard'
+  client.call_async(req)
+
+c) otomatik kalkis yapma (takeoff)
+- servis: /mavros/cmd/takeoff
+- tip: mavros_msgs/srv/commandtol
+- gorevi: bulunulan noktadan belirtilen irtifaya dikey kalkis yaptirir.
+- parametreler: min_pitch, yaw, latitude, longitude, altitude
+- nasil cagrilir (terminal):
+  ros2 service call /mavros/cmd/takeoff mavros_msgs/srv/commandtol "{altitude: 3.0}"
+
+d) otomatik inis yapma (land)
+- servis: /mavros/cmd/land
+- tip: mavros_msgs/srv/commandtol
+- gorevi: dronun anlik bulundugu koordinatta dikey inis baslatmasini saglar.
+- nasil cagrilir (terminal):
+  ros2 service call /mavros/cmd/land mavros_msgs/srv/commandtol "{}"
+
+e) kalkis noktasina donus (rtl - return to launch)
+- servis: /mavros/set_mode uzerinden 'auto.rtl' modu secilerek calistirilir.
+- gorevi: drona kalktigi gps noktasina geri donup inme emri verir.
+
+f) ev (home) pozisyonunu ayarlama
+- servis: /mavros/cmd/set_home
+- tip: mavros_msgs/srv/commandhome
+- gorevi: kalkis yapilan baslangic veya acil inis ev konumunu belirler.
+
+
+3. mavros'ta hazir olan hareket ve setpoint konulari (topics)
+------------------------------------------------------------------------------
+
+a) yerel pozisyon hedefi (local position setpoint)
+- konu (topic): /mavros/setpoint_position/local
+- tip: geometry_msgs/msg/posestamped
+- gorevi: drona kartezyen (x, y, z) koordinatlarinda nereye gitmesi gerektigini iletir.
+  dikkat: mavros enu (dogu, kuzey, yukari) ekseni kullanir (z artisi yukari demektir).
+- nasil gonderilir (terminal):
+  ros2 topic pub -r 20 /mavros/setpoint_position/local geometry_msgs/msg/posestamped "{
+    header: {frame_id: 'map'},
+    pose: {position: {x: 5.0, y: 10.0, z: 3.0}}
+  }"
+
+b) hiz hedefi (velocity setpoint)
+- konu (topic): /mavros/setpoint_velocity/cmd_vel_unstamped
+- tip: geometry_msgs/msg/twist
+- gorevi: drona koordinat vermek yerine dogrudan hiz vektorleri (vx, vy, vz ve acisal yaw hizi) verir.
+- ornek: ileri 2 m/s hizla git -> linear: {x: 2.0}
+
+c) ham setpoint kontrolu (raw setpoint)
+- konu (topic): /mavros/setpoint_raw/local
+- tip: mavros_msgs/msg/positiontarget
+- gorevi: ayni anda hem pozisyon, hem hiz, hem de ivmeyi tek bir paketle kontrol etmeyi saglar.
+
+
+4. mavros'ta drone durumunu dinleyen konular (telemetri)
+------------------------------------------------------------------------------
+- /mavros/state (tip: mavros_msgs/msg/state)
+  dronun arm olup olmadigini (armed), ucus modunu (mode) ve baglanti durumunu bildirir.
+- /mavros/local_position/pose (tip: geometry_msgs/msg/posestamped)
+  dronun anlik yerel x, y, z koordinatlarini yayinlar.
+- /mavros/global_position/global (tip: sensor_msgs/msg/navsatfix)
+  dronun anlik gps enlem ve boylam bilgisini yayinlar.
+- /mavros/battery (tip: sensor_msgs/msg/batterystate)
+  kalan pil yuzdesini ve voltajini gosterir.
+
+
+5. bizim projemiz ile mavros karsilastirmasi
+------------------------------------------------------------------------------
+islem                mavros karsiligi                    bizim projedeki karsiligi (uxrce-dds)
+arm / disarm         /mavros/cmd/arming (servis)         /fmu/in/vehicle_command (cmd=400)
+mod degistir         /mavros/set_mode (servis)           /fmu/in/vehicle_command (cmd=176)
+pozisyon hedefi      /mavros/setpoint_position/local     /fmu/in/trajectory_setpoint
+anlik pozisyon       /mavros/local_position/pose         /fmu/out/vehicle_local_position
+anlik mod / durum    /mavros/state                       /fmu/out/vehicle_status
+koordinat ekseni     enu (x: dogu, y: kuzey, z: yukari)  ned (x: kuzey, y: dogu, z: asagi)
+
+
+6. resmi dokumanlar ve faydali kaynak linkleri
+------------------------------------------------------------------------------
+- px4 ve mavros resmi rehberi:
+  https://docs.px4.io/main/en/ros/ros1.html
+  https://docs.px4.io/main/en/ros/mavros_installation.html
+- ros wiki mavros paket dokumantasyonu:
+  http://wiki.ros.org/mavros
+- mavros kaynak kodlari ve servis tanimlari (github):
+  https://github.com/mavlink/mavros
+- px4 ve ros 2 uxrce-dds karsilastirma rehberi (bizim mimarimiz):
+  https://docs.px4.io/main/en/ros2/user_guide.html
+

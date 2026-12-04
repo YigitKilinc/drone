@@ -1,0 +1,14 @@
+# /map/find_nearest (map_tools/places_node): yer turu ya da adiyla arama
+string tur # hastane|eczane|benzinlik|polis|itfaiye|okul|park|market (en yakin)
+string ad # isimle arama (tur bos ise kullanilir)
+float64 enlem
+float64 boylam
+float32 yaricap_m # 0 = varsayilan
+---
+bool bulundu
+string yer_adi
+float64 enlem
+float64 boylam
+float32 mesafe_m # arama merkezine uzaklik
+string kaynak # yerel | osm | google
+string hata

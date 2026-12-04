@@ -1,0 +1,145 @@
+# ==============================================================================
+# microxrceagent detayli calisma rehberi ve parametre (param1-param7) kullanim kilavuzu
+# ==============================================================================
+
+1. microxrceagent nedir ve ne ise yarar?
+------------------------------------------------------------------------------
+microxrceagent (eprosima micro xrce-dds agent), gomulu sistemler (ornegin pixhawk
+ucus karti, mikrootopilotlar) ile tam donanimli bilgisayarlar (ros 2 dunyasi)
+arasinda mikrosaniye hizinda kopru kuran modern bir iletisim sunucusudur.
+
+neden buna ihtiyac vardir?
+- standart ros 2 (dds), cok fazla ram ve cpu gucu gerektirir. kucuk ucus
+  kartlarinin (stm32 islemciler) icinde tam bir ros 2 dugumu calistirilamaz.
+- bu yuzden ucus kartinin icine sadece birkac kilobaytlik cok hafif bir
+  istemci (client) konur.
+- bilgisayarimizda (veya companion computer olan jetson / raspberry pi'de) ise
+  "microxrceagent" calistirilir.
+- agent, ros 2'den gelen verileri alir, mikrosaniye hizinda mikrodünyaya aktarir.
+  px4'ten gelen sensor verilerini de aninda standart ros 2 konularina (topics)
+  donusturur.
+
+
+2. microxrceagent hazir baslatma komutlari
+------------------------------------------------------------------------------
+a) udp 8888 portu ile baslatma (simulasyon ve wifi / yerel ag icin):
+   microxrceagent udp4 -p 8888
+
+b) usb veya seriyel (uart / telemetry) kablosu ile gercek drona baglanma:
+   microxrceagent serial --dev /dev/ttyusb0 -b 921600
+   (burada /dev/ttyusb0 baglanan port, 921600 ise ucus kartinin baudrate hizidir)
+
+
+3. microxrceagent uzerinden px4'e giden ve gelen hazir konular (topics)
+------------------------------------------------------------------------------
+
+a) girdiler (bizden px4'e giden emirler - /fmu/in/...):
+- /fmu/in/vehicle_command: sistem emirleri (arm, mod degistirme, hiz, inis vs.)
+- /fmu/in/trajectory_setpoint: anlik pozisyon (x, y, z) ve bas acisi (yaw) hedefleri
+- /fmu/in/offboard_control_mode: pozisyon mu yoksa hiz mi kontrol edecegimizin beyani
+
+b) ciktilar (px4'ten bize gelen sensor ve durum verileri - /fmu/out/...):
+- /fmu/out/vehicle_local_position: anlik x, y, z koordinatlari ve vx, vy, vz hizlari
+- /fmu/out/vehicle_global_position: anlik gps enlem, boylam ve rakim bilgisi
+- /fmu/out/vehicle_status: dron arm oldu mu, offboard modunda mi, batarya durumu nedir
+- /fmu/out/sensor_combined: jiroskop, ivmeolcer ve manyetometre ham verileri
+
+
+4. 7 parametre (param1 - param7) mantigi nedir?
+------------------------------------------------------------------------------
+px4 ve mavlink standartlarinda tum sistem emirleri tek bir ortak mektupla
+iletilir: "vehiclecommand.msg".
+bu mektupta 1 adet eylem numarasi (command id) ve yaninda 7 adet joker ondalikli
+sayi kutusu bulunur (param1, param2, param3, param4, param5, param6, param7).
+
+en bastaki "command" ne ise, bu 7 kutucugun anlami ona gore degisir.
+kullanilmayan parametreler her zaman varsayilan olarak 0.0 gonderilir.
+
+
+5. ne yapmak istedigimizde hangi parama ne yazmaliyiz? (tam kullanim tablosu)
+------------------------------------------------------------------------------
+
+senaryo 1: motorlari calistirma ve durdurma (arm / disarm)
+- command id: 400 (vehicle_cmd_component_arm_disarm)
+- param1: 1.0 ise motorlari calistirir (arm)
+          0.0 ise motorlari durdurur (disarm)
+- param2: 21196.0 (sadece acil durumlarda emniyet kilitlerini zorla baypas etmek icin)
+- param3 - param7: 0.0 (kullanilmaz)
+ornek cagri:
+self._komut_gonder(command=400, param1=1.0)
+
+senaryo 2: ucus modunu degistirme (offboard moda gecis)
+- command id: 176 (vehicle_cmd_do_set_mode)
+- param1: 1.0 (ozel ucus modlarini sececegimizi belirtir)
+- param2: 6.0 (px4_custom_main_mode_offboard - yani kontrolu ros 2'ye ver)
+          4.0 (auto modlari)
+          1.0 (manual kumanda modu)
+- param3 - param7: 0.0 (kullanilmaz)
+ornek cagri:
+self._komut_gonder(command=176, param1=1.0, param2=6.0)
+
+senaryo 3: ucus seyir hizini degistirme (change speed)
+- command id: 178 (vehicle_cmd_do_change_speed)
+- param1: 1.0 (yer hizi / groundspeed hedefleniyor)
+          0.0 (hava hizi / airspeed hedefleniyor)
+- param2: hedef hiz degeri (m/s cinsinden, ornegin: 4.17 = 15 km/sa, 6.94 = 25 km/sa)
+- param3: gaz kelebegi yuzdesi (-1.0 = mevcut durumu koru)
+- param4: 0.0 (mutlak hiz hedefi) / 1.0 (mevcut hiza bagli artis/azalis)
+- param5 - param7: 0.0 (kullanilmaz)
+ornek cagri:
+self._komut_gonder(command=178, param1=1.0, param2=6.94)
+
+senaryo 4: dikey inis baslatma (land)
+- command id: 21 (vehicle_cmd_nav_land)
+- param1: inis sirasinda tolerans / bekleme
+- param4: inis yaparken burnun bakacagi aci (yaw radyan)
+- param5: inis yapilacak gps enlem (0.0 ise mevcut enlem)
+- param6: inis yapilacak gps boylam (0.0 ise mevcut boylam)
+- param7: inis zemini irtifasi (0.0)
+ornek cagri:
+self._komut_gonder(command=21)
+
+senaryo 5: otomatik kalkis yapma (takeoff)
+- command id: 22 (vehicle_cmd_nav_takeoff)
+- param1: kalkis icin minimum yunuslama acisi (pitch)
+- param4: kalkis esnasinda bas acisi (yaw)
+- param5: enlem (0.0 ise mevcut konum)
+- param6: boylam (0.0 ise mevcut konum)
+- param7: hedef kalkis irtifasi (metre cinsinden, ornegin 5.0)
+ornek cagri:
+self._komut_gonder(command=22, param7=5.0)
+
+senaryo 6: baslangic noktasina eve donus (rtl - return to launch)
+- command id: 20 (vehicle_cmd_nav_return_to_launch)
+- param1 - param7: 0.0 (px4 kalktigi gps koordinatini bildigi icin parametre istemez)
+ornek cagri:
+self._komut_gonder(command=20)
+
+senaryo 7: otopilotu yeniden baslatma (reboot / reset)
+- command id: 246 (vehicle_cmd_preflight_reboot_shutdown)
+- param1: 1.0 ise ucus kartini (fmu) yeniden baslatir (reboot)
+          2.0 ise ucus kartini tamamen kapatir (shutdown)
+- param2: 1.0 ise companion bilgisayari da yeniden baslatir
+- param3 - param7: 0.0
+
+
+6. hedef koordinat (trajectorysetpoint) gonderirken parametreler nasil calisir?
+------------------------------------------------------------------------------
+trajectorysetpoint konulu mesajda 7 parametre mantigi degil, kartezyen koordinatlar vardir:
+- position = [hedef_x, hedef_y, hedef_z] (metre cinsinden, ned koordinat: z eksi yukaridir)
+- yaw = hedef_yaw_acisi (radyan cinsinden, 0 = kuzey, 1.57 = dogu)
+- velocity = [vx, vy, vz] (hiz kontrolu yapilacaksa, yapilmayacaksa float('nan'))
+- acceleration = ivme hedefleri (varsayilan nan)
+
+
+7. resmi dokumantasyon ve kaynak baglantilari
+------------------------------------------------------------------------------
+- px4 ros 2 ve microxrceagent resmi kullanici kilavuzu:
+  https://docs.px4.io/main/en/ros2/user_guide.html
+- eprosima micro xrce-dds resmi dokumantasyonu:
+  https://micro-xrce-dds.docs.eprosima.com/en/latest/
+- px4 vehiclecommand tum komut id ve param1-7 listesi:
+  https://github.com/px4/px4-autopilot/blob/main/msg/vehiclecommand.msg
+- mavlink komut tanimlari (mav_cmd protokol standardi):
+  https://mavlink.io/en/messages/common.html#mav_cmd
+

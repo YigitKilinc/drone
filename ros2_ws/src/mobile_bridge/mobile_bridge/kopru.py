@@ -1,19 +1,6 @@
 #!/usr/bin/env python3
-"""
-kopru.py: Telsiz köprüsünün çekirdeği (ROS'tan bağımsız; asyncio döngüsünde çalışır).
-
-Görevler:
-  - Kimlik: ilk mesaj 'merhaba' + token. Yanlış token -> 'hata yetkisiz' ve kapat.
-  - Tek operatör: komutu yalnızca bir telefon verir; diğerleri 'izleyici' (yalnızca ACİL DUR).
-  - Tur takibi: telefonun 'metin'i (ya da Whisper'ın duyduğu) parser'a gider; parser'ın
-    ürettiği komut ve executor'ın geri bildirimleri AYNI id ile telefona döner.
-    (ROS geri bildiriminde id yok: tek operatör olduğu için "aktif tur" eşleşmesi yeterli.)
-  - Ses: ptt_basla + ikili parçalar + ptt_bitti -> Whisper (ayrı thread) -> 'duyuldu'.
-    yalnizca_stt=true ise metin yalnızca telefona döner (komut çalıştırılmaz).
-  - ACİL DUR: parser/LLM'e uğramadan 'dur'; executor'ın onayı telefona iletilir.
-  - Bekçi: operatörden olum_s boyunca hiçbir şey gelmezse bağlantı ölü sayılır;
-    operatör o oturumda komut verdiyse drone DURDURULUR (telsiz koptu).
-"""
+# -*- coding: utf-8 -*-
+"""kopru.py: telsiz köprüsünün çekirdeği (ros'tan bağımsız; asyncio döngüsünde çalışır)"""
 
 import asyncio
 import hmac
@@ -24,18 +11,19 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
 
 from mobile_bridge.protokol import (
-    ACIL_DURUMLARI, DURGUN_DURUMLAR, ORNEK_BAYT, ORNEKLEME_HZ, PROTOKOL_SURUMU, RED_DURUMLARI, YURUTME_DURUMLARI,
+    DURGUN_DURUMLAR, ORNEK_BAYT, ORNEKLEME_HZ, PROTOKOL_SURUMU, RED_DURUMLARI, YURUTME_DURUMLARI,
     adimlar_aciklamasi, json_coz, json_yaz, ses_parcasi_coz,
 )
 
-ACIL_METIN = 'ACİL DUR (telsiz)'
-SttFonksiyonu = Callable[[bytes], Tuple[str, float]]
+ACIL_METIN = 'ACİL DUR (telsiz)'  # köprünün kendi 'dur' mesajını tanımak için
+SttFonksiyonu = Callable[[bytes], Tuple[str, float]]  # pcm16 -> (metin, süre_ms)
 
 
 class RosArayuzu(Protocol):
     def metin_yayinla(self, metin: str) -> None: ...
     def ses_metni_yayinla(self, metin: str, konusma_s: float) -> None: ...
     def acil_dur_yayinla(self) -> None: ...
+    def iptal_yayinla(self) -> None: ...  # parser: bekleyen (llm'deki) cümleleri yayınlama
 
 
 @dataclass
@@ -52,7 +40,7 @@ class Oturum:
     ws: Any
     no: int
     son_gelen: float
-    rol: str = ''
+    rol: str = ''  # '' = henüz merhaba yok
     cihaz: str = '?'
     komut_verdi: bool = False
     ptt: Dict[int, PttKaydi] = field(default_factory=dict)
@@ -62,7 +50,7 @@ class Oturum:
 class Tur:
     id: int
     oturum: Oturum
-    asama: str = 'komut'
+    asama: str = 'komut'  # 'komut' (parser bekleniyor) | 'yurutme'
     zaman_asimi: Optional[asyncio.TimerHandle] = None
     bitis: Optional[asyncio.TimerHandle] = None
 
@@ -89,8 +77,9 @@ class Kopru:
         self._gorevler = set()
         self._stt_havuzu = ThreadPoolExecutor(max_workers=1, thread_name_prefix='telsiz_stt')
 
+    # gönderim
     def _yolla(self, oturum: Oturum, tip: str, **alanlar):
-        """Senkron bağlamdan (zamanlayıcı, ROS callback'i) sıralı gönderim."""
+        """senkron bağlamdan (zamanlayıcı, ros callback'i) sıralı gönderim"""
         g = asyncio.ensure_future(oturum.ws.metin_gonder(json_yaz(tip, **alanlar)))
         self._gorevler.add(g)
         g.add_done_callback(self._gorevler.discard)
@@ -100,6 +89,7 @@ class Kopru:
             if o.rol:
                 self._yolla(o, tip, **alanlar)
 
+    # bağlantı yaşam döngüsü
     async def baglanti(self, ws):
         oturum = Oturum(ws, next(self._sayac), self._saat())
         self.oturumlar.append(oturum)
@@ -116,7 +106,7 @@ class Kopru:
                         self._ses_parcasi(oturum, mesaj)
                     else:
                         self._mesaj(oturum, json_coz(mesaj))
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001 - tek bozuk mesaj bağlantıyı (ve drone'u) düşürmesin
                     self.log('error', f'#{oturum.no}: mesaj işlenemedi: {e!r}')
                     self._yolla(oturum, 'hata', kod='ic_hata', mesaj=f'köprü iç hatası: {e}')
         finally:
@@ -167,6 +157,7 @@ class Kopru:
             self.operator = None
             if self.baglanti_koparsa_dur and oturum.komut_verdi:
                 self.log('warn', f'operatör telsizi koptu ({sebep}): drone DURDURULUYOR')
+                self.ros.iptal_yayinla()  # parser'da bekleyen cümle sonradan yayınlanmasın
                 self.ros.acil_dur_yayinla()
                 self._herkese('geri_bildirim', durum='telsiz_koptu',
                               mesaj='Operatör telsizi koptu: drone durduruldu')
@@ -174,7 +165,7 @@ class Kopru:
                 self.log('info', f'operatör ayrıldı ({sebep})')
 
     async def bekci(self, aralik_s: float = 0.5):
-        """Sessiz kalan (ping atmayan) oturumları kapatır."""
+        """sessiz kalan (ping atmayan) oturumları kapatır"""
         while True:
             await asyncio.sleep(aralik_s)
             simdi = self._saat()
@@ -184,6 +175,7 @@ class Kopru:
                     self._oturum_bitti(o, 'zaman aşımı')
                     await o.ws.kapat(1001, 'zaman aşımı')
 
+    # telefondan gelenler
     def _mesaj(self, oturum: Oturum, m: Optional[Dict[str, Any]]):
         if m is None:
             return
@@ -192,7 +184,7 @@ class Kopru:
             self._yolla(oturum, 'pong', t=m.get('t'))
         elif tip == 'acil_dur':
             self._acil_dur(oturum)
-        elif tip in ('metin', 'ptt_basla', 'ptt_bitti', 'ptt_iptal'):
+        elif tip in ('metin', 'ptt_basla', 'ptt_bitti', 'ptt_iptal', 'iptal'):
             kimlik = m.get('id')
             if not isinstance(kimlik, int):
                 self._yolla(oturum, 'hata', kod='protokol', mesaj=f'{tip}: id eksik')
@@ -213,11 +205,20 @@ class Kopru:
         self.ros.metin_yayinla(metin)
         self._tur_baslat(oturum, kimlik)
 
+    def _iptal(self, oturum: Oturum, kimlik: int, m):
+        """telefon henüz anlaşılmamış komuttan vazgeçti (■ ya da zaman aşımı)"""
+        tur = self.aktif
+        if tur is None or tur.id != kimlik or tur.asama != 'komut':
+            return  # zaten yürütülüyor: durdurmak acil dur'un işi
+        self.log('info', f'📱 #{kimlik} iptal edildi (komut gelmeden)')
+        self._tur_kapat(tur)
+        self.ros.iptal_yayinla()
+
     def _ptt_basla(self, oturum: Oturum, kimlik: int, m):
         if self.stt is None:
             self._yolla(oturum, 'hata', id=kimlik, kod='stt_yok', mesaj='yer istasyonunda STT hazır değil')
             return
-        oturum.ptt.clear()
+        oturum.ptt.clear()  # aynı anda tek konuşma
         oturum.ptt[kimlik] = PttKaydi(yalnizca_stt=bool(m.get('yalnizca_stt')))
 
     def _ptt_iptal(self, oturum: Oturum, kimlik: int, m):
@@ -230,7 +231,7 @@ class Kopru:
             return
         beklenen = m.get('parca_sayisi')
         if isinstance(beklenen, int) and beklenen > kayit.beklenen:
-            kayit.kayip += beklenen - kayit.beklenen
+            kayit.kayip += beklenen - kayit.beklenen  # sondan kaybolanlar
         g = asyncio.ensure_future(self._ptt_isle(oturum, kimlik, kayit))
         self._gorevler.add(g)
         g.add_done_callback(self._gorevler.discard)
@@ -241,7 +242,7 @@ class Kopru:
             return
         kimlik, sira, pcm = cozum
         kayit = oturum.ptt.get(kimlik)
-        if kayit is None or sira < kayit.beklenen:
+        if kayit is None or sira < kayit.beklenen:  # bilinmeyen konuşma / yinelenen parça
             return
         kayit.kayip += sira - kayit.beklenen
         kayit.beklenen = sira + 1
@@ -253,12 +254,12 @@ class Kopru:
     async def _ptt_isle(self, oturum: Oturum, kimlik: int, kayit: PttKaydi):
         await oturum.ws.metin_gonder(json_yaz('isleniyor', id=kimlik, kayip_parca=kayit.kayip))
         pcm = bytes(kayit.pcm)
-        if len(pcm) < ORNEKLEME_HZ * ORNEK_BAYT // 5:
+        if len(pcm) < ORNEKLEME_HZ * ORNEK_BAYT // 5:  # 200 ms'den kısa
             await oturum.ws.metin_gonder(json_yaz('anlasilmadi', id=kimlik, sebep='ses çok kısa'))
             return
         try:
             metin, sure_ms = await asyncio.get_running_loop().run_in_executor(self._stt_havuzu, self.stt, pcm)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - telefon sebebi görsün, köprü ölmesin
             self.log('error', f'STT hatası #{kimlik}: {e}')
             await oturum.ws.metin_gonder(json_yaz('hata', id=kimlik, kod='stt', mesaj=f'ses çevrilemedi: {e}'))
             return
@@ -277,6 +278,7 @@ class Kopru:
 
     def _acil_dur(self, oturum: Oturum):
         self.log('warn', f'🛑 ACİL DUR (#{oturum.no} {oturum.rol})')
+        self.ros.iptal_yayinla()  # parser'da çözülmekte olan cümle de çöpe
         self.ros.acil_dur_yayinla()
         zaman = asyncio.get_running_loop().call_later(self.acil_onay_s, self._acil_zaman_asimi, oturum)
         self._acil_bekleyen.append((oturum, zaman))
@@ -289,6 +291,7 @@ class Kopru:
                             mesaj="dur gönderildi ama yürütücüden onay gelmedi (executor çalışıyor mu?)")
                 return
 
+    # turlar
     def _tur_baslat(self, oturum: Oturum, kimlik: int):
         if self.aktif is not None:
             self._tur_kapat(self.aktif)
@@ -314,11 +317,13 @@ class Kopru:
     def _komut_zaman_asimi(self, tur: Tur):
         if self.aktif is tur and tur.asama == 'komut':
             self._tur_kapat(tur)
+            self.ros.iptal_yayinla()  # telefon vazgeçti: geç gelen cevap yürütülmesin
             self._yolla(tur.oturum, 'anlasilmadi', id=tur.id,
                         sebep='yer istasyonu cevap vermedi (parser çalışıyor mu?)')
 
+    # ros'tan gelenler
     def ros_komut(self, adimlar: List[Dict[str, Any]], metin: str, kaynak: str, kuyruga_ekle: bool):
-        """Parser'ın /drone/command'a yayınladığı liste."""
+        """parser'ın /drone/command'a yayınladığı liste"""
         if metin == ACIL_METIN:
             return
         alanlar = dict(adimlar=adimlar, aciklama=adimlar_aciklamasi(adimlar), kaynak=kaynak,
@@ -329,15 +334,15 @@ class Kopru:
             tur.asama = 'yurutme'
             self._yolla(tur.oturum, 'komut', id=tur.id, **alanlar)
         else:
-            self._herkese('komut', **alanlar)
+            self._herkese('komut', **alanlar)  # başka kaynaktan (terminal vb.)
 
     def ros_geri_bildirim(self, durum: str, mesaj: str):
-        """/drone/feedback (executor, parser, harita_node)."""
-        if mesaj.startswith('Komut işlendi'):
+        """/drone/feedback (executor, parser, harita_node)"""
+        if mesaj.startswith('Komut işlendi'):  # parser'ın "yayınladım" bilgisi: 'komut' zaten gitti
             return
         tur = self.aktif
 
-        if durum in ACIL_DURUMLARI:
+        if durum == 'ACIL_DURDURULDU':
             for o, zaman in self._acil_bekleyen:
                 zaman.cancel()
                 self._yolla(o, 'geri_bildirim', acil=True, durum='acil_dur', mesaj=mesaj)
@@ -347,16 +352,16 @@ class Kopru:
             return
 
         if durum in RED_DURUMLARI:
-            for o, zaman in self._acil_bekleyen:
+            for o, zaman in self._acil_bekleyen:  # executor 'dur'u reddettiyse
                 zaman.cancel()
                 self._yolla(o, 'geri_bildirim', acil=True, durum='hata', mesaj=mesaj)
             self._acil_bekleyen.clear()
             if tur is None:
                 self._herkese('geri_bildirim', durum=RED_DURUMLARI[durum], mesaj=mesaj)
-            elif tur.asama == 'komut':
+            elif tur.asama == 'komut':  # parser anlayamadı / meşgul
                 self._tur_kapat(tur)
                 self._yolla(tur.oturum, 'anlasilmadi', id=tur.id, sebep=mesaj)
-            else:
+            else:  # executor güvenlikten reddetti
                 self._tur_bitir(tur, RED_DURUMLARI[durum], mesaj)
             return
 
@@ -369,6 +374,7 @@ class Kopru:
             tur.bitis = None
         self._yolla(tur.oturum, 'geri_bildirim', id=tur.id, durum=yeni, mesaj=mesaj)
         if durum in DURGUN_DURUMLAR:
+            # sırada başka adım yoksa executor bir süre susar: tur biter
             tur.bitis = asyncio.get_running_loop().call_later(
                 self.bitis_sessizlik_s, self._tur_bitir, tur, 'tamamlandi', '')
 

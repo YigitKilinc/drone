@@ -1,0 +1,24 @@
+# harita_node / places_node parametreleri saglayici: yerel | osm | google | yerel,osm
+harita_node:
+  ros__parameters:
+    saglayici: osm
+    zaman_asimi_s: 8.0
+    onbellek_s: 600.0
+    yer_dosyasi: "" # boş = mission_executor/config/yerler.json
+    arama_yaricapi_m: 3000.0 # aramanın drone etrafındaki yarıçapı
+    en_uzak_m: 300.0 # bulunan yer bundan uzaksa ret (executor geofence'i de 300 m)
+    seyir_irtifasi_m: 30.0 # git_koordinat'tan önce bu irtifanın altındaysa irtifaya_cik eklenir
+    git_koordinata_seyir: true # elle verilen git_koordinat'a da seyir irtifası uygula
+    varsayilan_enlem: 39.9120 # PX4 konumu yoksa arama merkezi (ankara.sdf orijini)
+    varsayilan_boylam: 32.8080
+    konum_zaman_asimi_s: 1.0
+    giris_topic: /drone/command
+    cikis_topic: /drone/command_harita
+
+places_node:
+  ros__parameters:
+    saglayici: osm
+    zaman_asimi_s: 8.0
+    onbellek_s: 600.0
+    yer_dosyasi: ""
+    arama_yaricapi_m: 3000.0

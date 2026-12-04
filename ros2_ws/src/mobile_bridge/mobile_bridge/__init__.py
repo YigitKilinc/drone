@@ -1,1 +1,1 @@
-"""mobile_bridge: telefon telsiz uygulaması ile deneme (ROS 2) arasındaki köprü."""
+"""mobile_bridge: telefon telsiz uygulaması ile deneme (ros 2) arasındaki köprü"""

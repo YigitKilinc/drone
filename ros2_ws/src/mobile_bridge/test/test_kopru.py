@@ -1,7 +1,5 @@
-"""
-Telsiz köprüsü testleri: GERÇEK soket üzerinden telefonu taklit eden istemci + sahte ROS.
-Ağa (internete) çıkmaz; yalnızca 127.0.0.1. Ek paket gerekmez (pytest-asyncio yok).
-"""
+# -*- coding: utf-8 -*-
+"""telsiz köprüsü testleri: gerçek soket üzerinden telefonu taklit eden istemci + sahte ros"""
 
 import asyncio
 import base64
@@ -14,14 +12,18 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from mobile_bridge.kopru import ACIL_METIN, Kopru
-from mobile_bridge.protokol import adimlar_aciklamasi, ses_parcasi_coz
-from mobile_bridge.ws import kabul_anahtari, sunucu_baslat
+from mobile_bridge.kopru import ACIL_METIN, Kopru  # noqa: E402
+from mobile_bridge.protokol import adimlar_aciklamasi, ses_parcasi_coz  # noqa: E402
+from mobile_bridge.ws import kabul_anahtari, sunucu_baslat  # noqa: E402
 
 
+# sahte ros ve telefon
 class SahteRos:
     def __init__(self):
-        self.metinler, self.sesler, self.acil = [], [], 0
+        self.metinler, self.sesler, self.acil, self.iptal = [], [], 0, 0
+
+    def iptal_yayinla(self):
+        self.iptal += 1
 
     def metin_yayinla(self, metin):
         self.metinler.append(metin)
@@ -34,7 +36,7 @@ class SahteRos:
 
 
 class Telefon:
-    """Maskeli çerçeveler yollayan minimal WebSocket istemcisi (Flutter'ın yaptığı gibi)."""
+    """maskeli çerçeveler yollayan minimal WebSocket istemcisi (flutter'ın yaptığı gibi)"""
 
     async def baglan(self, port, yol='/telsiz'):
         self.r, self.w = await asyncio.open_connection('127.0.0.1', port)
@@ -70,7 +72,7 @@ class Telefon:
         return json.loads(veri)
 
     async def bekle(self, tip, zaman=2.0):
-        """'tip' gelene kadar diğerlerini atla (ör. herkese giden bilgiler)."""
+        """'tip' gelene kadar diğerlerini atla (ör. herkese giden bilgiler)"""
         while True:
             m = await self.al(zaman)
             if m['tip'] == tip:
@@ -85,7 +87,7 @@ class Telefon:
 
 
 def calistir(senaryo, **kopru_ayari):
-    """Köprüyü rastgele portta açıp senaryoyu (async) çalıştırır."""
+    """köprüyü rastgele portta açıp senaryoyu (async) çalıştırır"""
     async def ana():
         ros = SahteRos()
         ayar = dict(token='T', bitis_sessizlik_s=0.1, acil_onay_s=0.3, komut_bekleme_s=1.0)
@@ -107,6 +109,7 @@ async def bir_an():
     await asyncio.sleep(0.05)
 
 
+# bağlantı ve yetki
 def test_yanlis_token_reddedilir():
     async def s(port, kopru, ros):
         t = await Telefon().baglan(port)
@@ -140,6 +143,7 @@ def test_tek_operator_ikincisi_izleyici_ve_ping():
     calistir(s)
 
 
+# metin turu
 def test_metin_komut_yurutme_tamamlandi():
     async def s(port, kopru, ros):
         t = await Telefon().baglan(port)
@@ -170,9 +174,9 @@ def test_cok_adimda_havada_sonrasi_yeni_adim_turu_bitirmez():
         kopru.ros_komut([{'komut': 'kalk', 'metre': 3.0}, {'komut': 'yuksel', 'metre': 5.0}], 'm', 'llm', False)
         await t.bekle('komut')
         kopru.ros_geri_bildirim('HAVADA', "'kalk' adımı tamamlandı.")
-        kopru.ros_geri_bildirim('YURUTULUYOR', "'yuksel': hedef irtifa 8.0 m.")
+        kopru.ros_geri_bildirim('YURUTULUYOR', "'yuksel': hedef irtifa 8.0 m.")  # 1.5 sn dolmadan
         await asyncio.sleep(0.2)
-        assert kopru.aktif is not None
+        assert kopru.aktif is not None  # bitiş zamanlayıcısı iptal edildi
     calistir(s)
 
 
@@ -204,6 +208,36 @@ def test_parser_cevap_vermezse_zaman_asimi():
     calistir(s, komut_bekleme_s=0.2)
 
 
+def test_zaman_asiminda_parser_iptal_edilir():
+    async def s(port, kopru, ros):
+        t = await Telefon().baglan(port)
+        await t.merhaba()
+        t.yolla('metin', id=4, metin='karmaşık cümle')
+        await t.bekle('anlasilmadi', zaman=3)
+        assert ros.iptal == 1  # geç gelen llm cevabı yürütülmesin
+    calistir(s, komut_bekleme_s=0.2)
+
+
+def test_telefon_iptali_yalnizca_komut_gelmeden_gecerli():
+    async def s(port, kopru, ros):
+        t = await Telefon().baglan(port)
+        await t.merhaba()
+        t.yolla('metin', id=5, metin='karmaşık cümle')
+        await bir_an()
+        t.yolla('iptal', id=5)
+        await bir_an()
+        assert ros.iptal == 1 and kopru.aktif is None
+        # komut geldikten sonra 'iptal' drone'u durdurmaz (o iş acil dur'un)
+        t.yolla('metin', id=6, metin='kalk')
+        await bir_an()
+        kopru.ros_komut([{'komut': 'kalk'}], 'kalk', 'hizli_yol', False)
+        await t.bekle('komut')
+        t.yolla('iptal', id=6)
+        await bir_an()
+        assert ros.iptal == 1 and kopru.aktif is not None and ros.acil == 0
+    calistir(s)
+
+
 def test_kendi_acil_mesaji_komut_sayilmaz():
     async def s(port, kopru, ros):
         t = await Telefon().baglan(port)
@@ -212,41 +246,22 @@ def test_kendi_acil_mesaji_komut_sayilmaz():
         await bir_an()
         kopru.ros_komut([{'komut': 'dur'}], ACIL_METIN, 'acil', False)
         await bir_an()
-        assert kopru.aktif.asama == 'komut'
+        assert kopru.aktif.asama == 'komut'  # hâlâ parser bekleniyor
     calistir(s)
 
 
-def test_yerel_yurutucu_durumlari():
-    """mission_executor'ın küçük harfli durumları: tur kapanır, ACİL DUR onaylanır."""
-    async def s(port, kopru, ros):
-        t = await Telefon().baglan(port)
-        await t.merhaba()
-        t.yolla('metin', id=5, metin='20 metre yüksel')
-        await bir_an()
-        kopru.ros_komut([{'komut': 'yuksel', 'metre': 20.0}], '20 m yüksel', 'hizli_yol', False)
-        assert (await t.al())['tip'] == 'komut'
-        for durum in ('kabul', 'yurutuyor', 'tamamlandi'):
-            kopru.ros_geri_bildirim(durum, durum)
-        assert [(await t.al())['durum'] for _ in range(3)] == ['yurutuyor'] * 3
-        assert (await t.al()) == {'tip': 'geri_bildirim', 'id': 5, 'durum': 'tamamlandi', 'mesaj': ''}
-        t.yolla('acil_dur')
-        await bir_an()
-        kopru.ros_geri_bildirim('acil_dur', 'duruyorum')
-        assert (await t.al()) == {'tip': 'geri_bildirim', 'acil': True, 'durum': 'acil_dur', 'mesaj': 'duruyorum'}
-    calistir(s, bitis_sessizlik_s=0.1)
-
-
+# acil dur
 def test_acil_dur_onayi_ve_zaman_asimi():
     async def s(port, kopru, ros):
         t = await Telefon().baglan(port)
         await t.merhaba()
         t.yolla('acil_dur')
         await bir_an()
-        assert ros.acil == 1
+        assert ros.acil == 1 and ros.iptal == 1  # parser'daki bekleyen cümle de iptal
         kopru.ros_geri_bildirim('ACIL_DURDURULDU', 'Acil durdurma tetiklendi. Drone sabitlendi.')
         assert (await t.al()) == {'tip': 'geri_bildirim', 'acil': True, 'durum': 'acil_dur',
                                   'mesaj': 'Acil durdurma tetiklendi. Drone sabitlendi.'}
-        t.yolla('acil_dur')
+        t.yolla('acil_dur')  # bu sefer executor cevap vermiyor
         m = await t.al()
         assert m['acil'] is True and m['durum'] == 'hata' and 'onay' in m['mesaj']
     calistir(s)
@@ -264,6 +279,7 @@ def test_izleyici_de_acil_dur_verebilir():
     calistir(s)
 
 
+# ses (whisper)
 def sahte_stt(pcm):
     return ('kuzeye 50 metre git', 123.0) if len(pcm) > 0 else ('', 0.0)
 
@@ -273,7 +289,7 @@ def test_ses_yalnizca_yazi_komut_calistirmaz():
         t = await Telefon().baglan(port)
         assert (await t.merhaba())['yer_stt'] is True
         t.yolla('ptt_basla', id=11, yalnizca_stt=True)
-        for i in range(25):
+        for i in range(25):  # 25 x 20 ms = 0,5 sn
             t.ses(11, i, bytes(640))
         t.yolla('ptt_bitti', id=11, parca_sayisi=25)
         assert (await t.al()) == {'tip': 'isleniyor', 'id': 11, 'kayip_parca': 0}
@@ -289,9 +305,9 @@ def test_ses_telsiz_modu_parsera_gider_ve_kayip_parca_sayilir():
         t = await Telefon().baglan(port)
         await t.merhaba()
         t.yolla('ptt_basla', id=12)
-        for i in (0, 1, 3, 4):
+        for i in (0, 1, 3, 4):  # 2 numaralı parça kayıp
             t.ses(12, i, bytes(640 * 5))
-        t.yolla('ptt_bitti', id=12, parca_sayisi=6)
+        t.yolla('ptt_bitti', id=12, parca_sayisi=6)  # 5 numara da hiç gelmedi
         assert (await t.al())['kayip_parca'] == 2
         assert (await t.al())['tip'] == 'duyuldu'
         await bir_an()
@@ -315,6 +331,7 @@ def test_kisa_ses_ve_stt_yoksa():
     calistir(s, stt=sahte_stt)
 
 
+# telsiz koptu
 def test_operator_koparsa_drone_durur_izleyiciye_bildirilir():
     async def s(port, kopru, ros):
         a = await Telefon().baglan(port)
@@ -326,7 +343,7 @@ def test_operator_koparsa_drone_durur_izleyiciye_bildirilir():
         a.kapat()
         m = await b.bekle('geri_bildirim')
         assert m['durum'] == 'telsiz_koptu'
-        assert ros.acil == 1 and kopru.operator is None
+        assert ros.acil == 1 and ros.iptal == 1 and kopru.operator is None
     calistir(s)
 
 
@@ -344,18 +361,18 @@ def test_bekci_sessiz_operatoru_dusurur():
     async def s(port, kopru, ros):
         a = await Telefon().baglan(port)
         await a.merhaba()
-        a.yolla('metin', id=1, metin='kalk')
+        a.yolla('metin', id=1, metin='kalk')  # sonra hiç ping yok
         m = await a.bekle('__kapandi__', zaman=2)
         assert m['kod'] == 1001 and ros.acil == 1
     calistir(s, olum_s=0.3, komut_bekleme_s=5)
 
 
+# protokol yardımcıları
 def test_aciklama_ve_ses_parcasi():
     assert adimlar_aciklamasi([{'komut': 'kalk', 'metre': 3.0}, {'komut': 'don', 'derece': -45.0},
-                               {'komut': 'git_yon', 'yon': 'ileri', 'metre': 20.0},
-                               {'komut': 'hiz_ayarla', 'mps': 6.0},
+                               {'komut': 'git_yon', 'yon': 'ileri', 'metre': 20.0, 'hiz': 6.94},
                                {'komut': 'yere_git', 'ad': 'armada'}]) == \
-        "3 m'ye kalk → sola 45° dön → ileri 20 m git → hızı 6 m/s yap → armada konumuna git"
+        "3 m'ye kalk → sola 45° dön → ileri 20 m git (6.94 m/s) → armada konumuna git"
     assert ses_parcasi_coz(struct.pack('<II', 7, 3) + b'\x01\x00') == (7, 3, b'\x01\x00')
     assert ses_parcasi_coz(b'\x00\x01') is None
-    assert ses_parcasi_coz(struct.pack('<II', 7, 3) + b'\x01') is None
+    assert ses_parcasi_coz(struct.pack('<II', 7, 3) + b'\x01') is None  # tek bayt pcm

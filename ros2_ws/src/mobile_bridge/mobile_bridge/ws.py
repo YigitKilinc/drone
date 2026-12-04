@@ -1,14 +1,6 @@
 #!/usr/bin/env python3
-"""
-ws.py: Ek paket gerektirmeyen küçük bir WebSocket sunucusu (RFC 6455, asyncio).
-
-Yalnızca bu köprünün ihtiyacı olan kısım:
-  - HTTP Upgrade el sıkışması (yol kontrolü, Sec-WebSocket-Accept)
-  - metin / ikili mesajlar, parçalı (continuation) mesajlar
-  - ping -> pong, close -> close
-  - istemci çerçeveleri MASKELİ olmak zorunda (RFC), sunucu maskesiz yollar
-  - mesaj boyutu sınırı (kötü niyetli dev çerçevelere karşı)
-"""
+# -*- coding: utf-8 -*-
+"""ws.py: ek paket gerektirmeyen küçük bir WebSocket sunucusu (rfc 6455, asyncio)"""
 
 import asyncio
 import base64
@@ -22,7 +14,7 @@ METIN, IKILI, KAPAT, PING, PONG, DEVAM = 0x1, 0x2, 0x8, 0x9, 0xA, 0x0
 
 
 class WSHatasi(Exception):
-    """Protokol ihlali: bağlantı kapatılır."""
+    """protokol ihlali: bağlantı kapatılır"""
 
 
 def kabul_anahtari(istemci_anahtari: str) -> str:
@@ -37,7 +29,7 @@ def _maske_coz(veri: bytes, maske: bytes) -> bytes:
 
 
 def cerceve(opkod: int, veri: bytes) -> bytes:
-    """Sunucudan istemciye tek parça (FIN) maskesiz çerçeve."""
+    """sunucudan istemciye tek parça (fin) maskesiz çerçeve"""
     n = len(veri)
     if n < 126:
         baslik = struct.pack('!BB', 0x80 | opkod, n)
@@ -49,7 +41,7 @@ def cerceve(opkod: int, veri: bytes) -> bytes:
 
 
 class WSBaglanti:
-    """El sıkışması tamamlanmış tek bir WebSocket bağlantısı."""
+    """el sıkışması tamamlanmış tek bir WebSocket bağlantısı"""
 
     def __init__(self, okuyucu: asyncio.StreamReader, yazici: asyncio.StreamWriter,
                  en_buyuk_mesaj: int = 1 << 20):
@@ -83,7 +75,7 @@ class WSBaglanti:
         self.kapali = True
         try:
             self._yazici.close()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     async def _cerceve_oku(self):
@@ -104,7 +96,7 @@ class WSBaglanti:
         return fin, opkod, _maske_coz(await self._okuyucu.readexactly(n), maske)
 
     async def al(self) -> Optional[Union[str, bytes]]:
-        """Sıradaki metin (str) ya da ikili (bytes) mesaj; bağlantı kapandıysa None."""
+        """sıradaki metin (str) ya da ikili (bytes) mesaj; bağlantı kapandıysa None"""
         parcalar, tur = [], None
         try:
             while True:
@@ -141,7 +133,7 @@ class WSBaglanti:
 
 
 async def _el_sikis(okuyucu, yazici, yol: str) -> Optional[str]:
-    """Başarılıysa istenen yolu döner; değilse HTTP hatası yazıp None döner."""
+    """başarılıysa istenen yolu döner; değilse http hatası yazıp None döner"""
     try:
         ham = await asyncio.wait_for(okuyucu.readuntil(b'\r\n\r\n'), 5.0)
     except (asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
@@ -178,7 +170,7 @@ async def _el_sikis(okuyucu, yazici, yol: str) -> Optional[str]:
 
 async def sunucu_baslat(isleyici: Callable[[WSBaglanti], Awaitable[None]], host: str, port: int,
                         yol: str = '/telsiz', en_buyuk_mesaj: int = 1 << 20) -> asyncio.AbstractServer:
-    """Her yeni WebSocket bağlantısı için 'isleyici(baglanti)' çağrılır."""
+    """her yeni WebSocket bağlantısı için 'isleyici(baglanti)' çağrılır"""
 
     async def _istemci(okuyucu, yazici):
         try:
@@ -189,7 +181,7 @@ async def sunucu_baslat(isleyici: Callable[[WSBaglanti], Awaitable[None]], host:
         finally:
             try:
                 yazici.close()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
 
     return await asyncio.start_server(_istemci, host, port)

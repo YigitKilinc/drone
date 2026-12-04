@@ -1,0 +1,21 @@
+# stt_node parametreleri (faz 3)
+stt_node:
+  ros__parameters:
+    mod: mikrofon # mikrofon | dosya | ikisi (launch: stt_mod:=...)
+    mikrofon_cihazi: "" # bos = varsayilan; numara ya da ad (python3 -m sounddevice)
+
+    # stt (faster-whisper), gorev 3.2'de secilen aday
+    stt_model: small # gpu: large-v3-turbo; ya da turkce CT2 deposu
+    stt_cihaz: auto # auto | cpu | cuda
+    stt_hesaplama: int8 # cpu: int8, gpu: float16
+    stt_beam: 1
+    stt_thread: 0 # 0 = varsayilan; cpu'da llm ile cekirdek paylasimi icin ayarla
+
+    # vad (silero)
+    vad_esik: 0.5
+    bitis_sessizlik_ms: 400.0 # dogrudan gecikmeye eklenir; faz 6'da 300 -> 250
+    on_kayit_ms: 200.0
+    min_konusma_ms: 250.0 # daha kisasi (klavye, tik) atilir
+    max_konusma_s: 10.0
+
+    kayit_klasoru: "" # dolu ise her konusma wav olarak saklanir (faz 4 verisi)

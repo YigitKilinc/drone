@@ -1,19 +1,6 @@
 #!/usr/bin/env python3
-"""
-kopru_node.py: Telsiz köprüsü ROS 2 düğümü (telefon <-> deneme).
-
-    Telefon ──ws://<PC>:8765/telsiz──> [telsiz_koprusu] ──> /voice/text   (std_msgs/String)
-                                                        ──> /voice/stt    (VoiceText, kaynak=telefon)
-                                                        ──> /drone/command ('dur', ACİL DUR)
-                                       <── /drone/command (parser çıktısı -> 'komut' kartı)
-                                       <── /drone/feedback (executor/parser/harita -> 'geri_bildirim')
-
-Telefon ROS'u görmez; protokol: mobile_bridge/protokol.py. Whisper: llm/09_stt_motoru.py
-(mobil_kopru/ses_koprusu.py'nin işi artık burada).
-
-    ros2 run mobile_bridge telsiz_koprusu
-    ros2 run mobile_bridge telsiz_koprusu --ros-args -p token:=GIZLI -p stt_acik:=false
-"""
+# -*- coding: utf-8 -*-
+"""kopru_node.py: telsiz köprüsü ros 2 düğümü (telefon <-> deneme)"""
 
 import asyncio
 import importlib.util
@@ -29,7 +16,7 @@ import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from std_msgs.msg import String
+from std_msgs.msg import Empty, String
 
 from drone_interfaces.msg import CommandList, DroneCommand, Feedback, VoiceText
 
@@ -39,7 +26,7 @@ from mobile_bridge.ws import sunucu_baslat
 
 
 def _stt_motoru_bul(verilen: str) -> Optional[Path]:
-    """llm/09_stt_motoru.py: parametre ya da (symlink-install'da) kaynak ağacından yukarı arama."""
+    """llm/09_stt_motoru.py: parametre ya da (symlink-install'da) kaynak ağacından yukarı arama"""
     if verilen:
         return Path(verilen).expanduser()
     for ata in Path(__file__).resolve().parents:
@@ -50,7 +37,7 @@ def _stt_motoru_bul(verilen: str) -> Optional[Path]:
 
 
 def _yerel_ip() -> str:
-    """Telefonun bağlanacağı yerel ağ adresi (UDP 'connect' paket göndermez)."""
+    """telefonun bağlanacağı yerel ağ adresi (udp 'connect' paket göndermez)"""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         try:
             s.connect(('10.255.255.255', 1))
@@ -77,6 +64,7 @@ class TelsizKoprusu(Node):
         self.pub_metin = self.create_publisher(String, '/voice/text', 10)
         self.pub_ses = self.create_publisher(VoiceText, '/voice/stt', 10)
         self.pub_komut = self.create_publisher(CommandList, '/drone/command', 10)
+        self.pub_iptal = self.create_publisher(Empty, '/voice/iptal', 10)
         self.create_subscription(Feedback, '/drone/feedback', self._feedback_cb, 50)
         self.create_subscription(CommandList, '/drone/command', self._komut_cb, 10)
 
@@ -108,11 +96,12 @@ class TelsizKoprusu(Node):
             self.get_logger().info('   (token her açılışta değişir; sabit için: -p token:=...)')
         self.get_logger().info('=' * 64)
 
+    # asyncio thread
     def _dongu(self):
         asyncio.set_event_loop(self.loop)
         try:
             self.loop.run_until_complete(sunucu_baslat(self.kopru.baglanti, self.host, self.port, self.yol))
-        except BaseException as e:
+        except BaseException as e:  # noqa: BLE001
             self._hata = e
             self._hazir.set()
             return
@@ -121,6 +110,7 @@ class TelsizKoprusu(Node):
         self.loop.run_forever()
 
     def _log(self, seviye: str, mesaj: str):
+        # rclpy, aynı satırdan farklı seviyede log basılmasına izin vermez: her seviye ayrı satırda
         if seviye == 'warn':
             self.get_logger().warning(mesaj)
         elif seviye == 'error':
@@ -128,6 +118,7 @@ class TelsizKoprusu(Node):
         else:
             self.get_logger().info(mesaj)
 
+    # stt
     def _stt_yukle(self):
         if self._stt_yolu is None or not self._stt_yolu.is_file():
             self.get_logger().error('llm/09_stt_motoru.py bulunamadı: sesli komut kapalı '
@@ -142,7 +133,7 @@ class TelsizKoprusu(Node):
             t0 = time.perf_counter()
             motor = modul.FasterWhisperSTT(model_yolu=model)
             motor.isit()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - köprü yazılı komutla çalışmaya devam eder
             self.get_logger().error(f'Whisper yüklenemedi: {e} (sesli komut kapalı, yazılı komut çalışır)')
             return
 
@@ -156,6 +147,7 @@ class TelsizKoprusu(Node):
     def _stt_ayarla(self, cevir, ad):
         self.kopru.stt, self.kopru.stt_motoru = cevir, ad
 
+    # RosArayuzu (kopru çağırır)
     def metin_yayinla(self, metin: str):
         self.pub_metin.publish(String(data=metin))
 
@@ -166,6 +158,9 @@ class TelsizKoprusu(Node):
         msg.t_konusma_bitti = msg.t_stt_bitti = simdi.to_msg()
         self.pub_ses.publish(msg)
 
+    def iptal_yayinla(self):
+        self.pub_iptal.publish(Empty())
+
     def acil_dur_yayinla(self):
         msg = CommandList()
         msg.adimlar = [DroneCommand(komut='dur')]
@@ -173,6 +168,7 @@ class TelsizKoprusu(Node):
         msg.t_metin_geldi = msg.t_komut_hazir = msg.t_konusma_bitti = self.get_clock().now().to_msg()
         self.pub_komut.publish(msg)
 
+    # ros -> kopru (thread güvenli)
     def _feedback_cb(self, msg: Feedback):
         self.loop.call_soon_threadsafe(self.kopru.ros_geri_bildirim, msg.durum, msg.mesaj)
 

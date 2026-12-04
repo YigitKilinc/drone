@@ -1,0 +1,11 @@
+# command_parser, faz 4 fine-tune'lu model (gorev 4.7)
+command_parser:
+  ros__parameters:
+    llm_acik: true
+    llm_url: http://127.0.0.1:8080
+    llm_model: yerel
+    llm_zaman_asimi_s: 5.0
+    llm_max_tokens: 128
+    kisa_prompt: true # "Drone komutunu JSON'a çevir."
+    hizli_yol_acik: true
+    onbellek_boyutu: 256
