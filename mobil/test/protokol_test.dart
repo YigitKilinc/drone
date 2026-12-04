@@ -39,9 +39,22 @@ void main() {
       expect(a.tamMetin, 'ws://192.168.1.5:8765/telsiz?token=ABC');
     });
     test('kısa yazımlar ve ayrı token', () {
-      expect(BaglantiAdresi.coz('10.0.0.2')!.uri.toString(), 'ws://10.0.0.2:8765/telsiz');
+      expect(BaglantiAdresi.coz('10.0.0.2')!.uri.toString(), 'wss://10.0.0.2:8765/telsiz');
       expect(BaglantiAdresi.coz('10.0.0.2:9000', token: ' T ')!.token, 'T');
       expect(BaglantiAdresi.coz('ws://h:1/telsiz?token=A', token: 'B')!.token, 'B');
+    });
+    test('wss + parmak izi (TLS, sertifika sabitleme)', () {
+      final a = BaglantiAdresi.coz('wss://192.168.1.5:8765/telsiz?token=ABC&parmakizi=0a1b2c3d4e5f6a7b')!;
+      expect(a.guvenli, isTrue);
+      expect(a.parmakIzi, '0A1B2C3D4E5F6A7B');
+      expect(a.tamMetin, 'wss://192.168.1.5:8765/telsiz?token=ABC&parmakizi=0A1B2C3D4E5F6A7B');
+      expect(BaglantiAdresi.coz('wss://h/telsiz?parmakizi=0A:1B:2C:3D:4E:5F:6A:7B')!.parmakIzi, '0A1B2C3D4E5F6A7B');
+      expect(BaglantiAdresi.coz('ws://h/telsiz?token=A')!.guvenli, isFalse);
+      expect(BaglantiAdresi.coz('ws://h/telsiz?parmakizi=0A1B2C3D4E5F6A7B')!.parmakIzi, '');
+    });
+    test('geçersiz parmak izi reddedilir', () {
+      expect(BaglantiAdresi.coz('wss://h/telsiz?parmakizi=0A1B'), isNull); // çok kısa
+      expect(BaglantiAdresi.coz('wss://h/telsiz?parmakizi=XYZ0000000000000'), isNull); // hex değil
     });
     test('geçersiz', () {
       expect(BaglantiAdresi.coz(''), isNull);

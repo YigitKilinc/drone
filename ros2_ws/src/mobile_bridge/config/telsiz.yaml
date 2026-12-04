@@ -5,6 +5,12 @@ telsiz_koprusu:
     port: 8765
     yol: /telsiz
     token: "" # boş = her açılışta rastgele (terminalde adresle birlikte basılır)
+    tls: true # wss:// (şifreli). false = eski şifresiz ws:// (yalnızca test için)
+    tls_sertifika: "" # boş = ~/.config/drone_telsiz/sertifika.pem (yoksa üretilir)
+    tls_anahtar: "" # boş = ~/.config/drone_telsiz/anahtar.pem (izin 600)
+    en_cok_baglanti: 8 # aynı anda açık bağlantı sınırı (fazlası 503)
+    hatali_deneme_siniri: 5 # aynı ip'den art arda bu kadar yanlış token -> engel
+    engel_s: 60.0 # engel süresi
     stt_acik: true # whisper (llm/09_stt_motoru.py) yüklensin mi
     stt_model_yolu: "" # boş = llm/models/whisper-small
     stt_motoru_yolu: "" # boş = kaynak ağacında llm/09_stt_motoru.py aranır

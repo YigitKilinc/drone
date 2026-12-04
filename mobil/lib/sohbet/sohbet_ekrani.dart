@@ -73,7 +73,11 @@ class _SohbetEkraniState extends State<SohbetEkrani> {
           controller: c,
           autofocus: true,
           keyboardType: TextInputType.url,
-          decoration: const InputDecoration(hintText: 'ws://192.168.1.20:9090'),
+          decoration: const InputDecoration(
+            hintText: 'wss://192.168.1.20:8765/telsiz?token=...&parmakizi=...',
+            helperText: 'Köprünün terminalde bastığı wss:// satırını aynen girin.\nws:// şifresizdir.',
+            helperMaxLines: 2,
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Vazgeç')),

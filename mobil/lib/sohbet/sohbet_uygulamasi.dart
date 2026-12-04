@@ -8,7 +8,7 @@ import 'sohbet_ekrani.dart';
 import 'sohbet_kontrolcusu.dart';
 import 'telsiz_sohbet_servisi.dart';
 
-const varsayilanAdres = 'ws://10.0.2.2:8765/telsiz';
+const varsayilanAdres = 'wss://10.0.2.2:8765/telsiz';
 
 class SohbetUygulamasi extends StatelessWidget {
   const SohbetUygulamasi({super.key, required this.kontrolcu});

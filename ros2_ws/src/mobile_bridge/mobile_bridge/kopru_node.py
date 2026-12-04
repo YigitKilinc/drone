@@ -22,6 +22,9 @@ from drone_interfaces.msg import CommandList, DroneCommand, Feedback, VoiceText
 
 from mobile_bridge.kopru import ACIL_METIN, Kopru
 from mobile_bridge.protokol import adim_sozlugu
+from mobile_bridge.tls import (
+    KISA_PARMAK_IZI, okunur_parmak_izi, parmak_izi, sertifika_hazirla, sunucu_baglami,
+)
 from mobile_bridge.ws import sunucu_baslat
 
 
@@ -56,7 +59,20 @@ class TelsizKoprusu(Node):
         self.yol = str(p('yol', '/telsiz').value)
         token = str(p('token', '').value)
         self.token_uretildi = not token
-        self.token = token or secrets.token_urlsafe(6)
+        self.token = token or secrets.token_urlsafe(9)
+        self.tls = bool(p('tls', True).value)
+        self.en_cok_baglanti = int(p('en_cok_baglanti', 8).value)
+        self.ssl_baglami, self.parmak_izi = None, ''
+        if self.tls:
+            sert, anah, yeni = sertifika_hazirla(str(p('tls_sertifika', '').value),
+                                                 str(p('tls_anahtar', '').value), [_yerel_ip()])
+            self.ssl_baglami = sunucu_baglami(sert, anah)
+            self.parmak_izi = parmak_izi(sert)
+            if yeni:
+                self.get_logger().info(f'🔐 yeni TLS sertifikası üretildi: {sert}')
+        else:
+            p('tls_sertifika', '')
+            p('tls_anahtar', '')
         stt_acik = bool(p('stt_acik', True).value)
         self._stt_model = str(p('stt_model_yolu', '').value)
         self._stt_yolu = _stt_motoru_bul(str(p('stt_motoru_yolu', '').value))
@@ -74,6 +90,8 @@ class TelsizKoprusu(Node):
             baglanti_koparsa_dur=bool(p('baglanti_koparsa_dur', True).value),
             olum_s=float(p('olum_s', 3.0).value),
             komut_bekleme_s=float(p('komut_bekleme_s', 20.0).value),
+            hatali_deneme_siniri=int(p('hatali_deneme_siniri', 5).value),
+            engel_s=float(p('engel_s', 60.0).value),
         )
         self.loop = asyncio.new_event_loop()
         self._hazir = threading.Event()
@@ -88,19 +106,28 @@ class TelsizKoprusu(Node):
         else:
             self.get_logger().warning('STT kapalı (stt_acik:=false): telefon yalnızca yazılı metin gönderebilir')
 
-        adres = f'ws://{_yerel_ip()}:{self.port}{self.yol}?token={self.token}'
+        sema = 'wss' if self.tls else 'ws'
+        adres = f'{sema}://{_yerel_ip()}:{self.port}{self.yol}?token={self.token}'
+        if self.tls:
+            adres += f'&parmakizi={self.parmak_izi[:KISA_PARMAK_IZI]}'
         self.get_logger().info('=' * 64)
         self.get_logger().info('📻 Telsiz köprüsü hazır. Telefonda "Sunucu adresi" olarak gir:')
         self.get_logger().info(f'   {adres}')
         if self.token_uretildi:
             self.get_logger().info('   (token her açılışta değişir; sabit için: -p token:=...)')
+        if self.tls:
+            self.get_logger().info(f'🔒 TLS açık. Sertifika SHA-256: {okunur_parmak_izi(self.parmak_izi)}')
+        else:
+            self.get_logger().warning('⚠ TLS KAPALI (tls:=false): ses ve komutlar ağda şifresiz gider')
         self.get_logger().info('=' * 64)
 
     # asyncio thread
     def _dongu(self):
         asyncio.set_event_loop(self.loop)
         try:
-            self.loop.run_until_complete(sunucu_baslat(self.kopru.baglanti, self.host, self.port, self.yol))
+            self.loop.run_until_complete(sunucu_baslat(
+                self.kopru.baglanti, self.host, self.port, self.yol,
+                ssl_baglami=self.ssl_baglami, en_cok_baglanti=self.en_cok_baglanti))
         except BaseException as e:  # noqa: BLE001
             self._hata = e
             self._hazir.set()

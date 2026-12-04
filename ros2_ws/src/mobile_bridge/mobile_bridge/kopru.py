@@ -61,7 +61,8 @@ class Kopru:
                  stt_motoru: str = '', log: Callable[[str, str], None] = lambda s, m: None,
                  en_uzun_konusma_s: float = 30.0, baglanti_koparsa_dur: bool = True,
                  olum_s: float = 3.0, merhaba_s: float = 5.0, komut_bekleme_s: float = 20.0,
-                 bitis_sessizlik_s: float = 1.5, acil_onay_s: float = 2.0, saat=time.monotonic):
+                 bitis_sessizlik_s: float = 1.5, acil_onay_s: float = 2.0,
+                 hatali_deneme_siniri: int = 5, engel_s: float = 60.0, saat=time.monotonic):
         self.ros, self.token, self.stt, self.stt_motoru, self.log = ros, token, stt, stt_motoru, log
         self.en_buyuk_pcm = int(en_uzun_konusma_s * ORNEKLEME_HZ * ORNEK_BAYT)
         self.en_uzun_konusma_s = en_uzun_konusma_s
@@ -69,6 +70,9 @@ class Kopru:
         self.komut_bekleme_s, self.bitis_sessizlik_s, self.acil_onay_s = (
             komut_bekleme_s, bitis_sessizlik_s, acil_onay_s)
         self._saat = saat
+        # token deneme-yanılma koruması: ip -> (art arda hatalı deneme, engelin bittiği an)
+        self.hatali_deneme_siniri, self.engel_s = hatali_deneme_siniri, engel_s
+        self._hatalar: Dict[str, Tuple[int, float]] = {}
         self.oturumlar: List[Oturum] = []
         self.operator: Optional[Oturum] = None
         self.aktif: Optional[Tur] = None
@@ -128,18 +132,35 @@ class Kopru:
                                            mesaj=f'protokol sürümü {PROTOKOL_SURUMU} gerekli'))
             await ws.kapat(1002)
             return False
-        if self.token and not hmac.compare_digest(str(m.get('token', '')), self.token):
-            self.log('warn', f'#{oturum.no} {ws.uzak}: yanlış token, reddedildi')
+        ip = getattr(ws, 'ip', ws.uzak)
+        sayi, engel_bitis = self._hatalar.get(ip, (0, 0.0))
+        if engel_bitis > self._saat():
+            self.log('warn', f'#{oturum.no} {ws.uzak}: engelli adres (çok fazla hatalı token)')
+            await ws.metin_gonder(json_yaz('hata', kod='yetkisiz', mesaj='çok fazla hatalı deneme, '
+                                           f'{int(engel_bitis - self._saat()) + 1} sn sonra tekrar deneyin'))
+            await ws.kapat(1008)
+            return False
+        if self.token and not hmac.compare_digest(str(m.get('token', '')).encode(), self.token.encode()):
+            sayi += 1
+            if self.hatali_deneme_siniri and sayi >= self.hatali_deneme_siniri:
+                self._hatalar[ip] = (0, self._saat() + self.engel_s)
+                self.log('warn', f'#{oturum.no} {ws.uzak}: {sayi} hatalı token, adres '
+                                 f'{self.engel_s:g} sn engellendi')
+            else:
+                self._hatalar[ip] = (sayi, 0.0)
+                self.log('warn', f'#{oturum.no} {ws.uzak}: yanlış token, reddedildi')
             await ws.metin_gonder(json_yaz('hata', kod='yetkisiz', mesaj='token yanlış'))
             await ws.kapat(1008)
             return False
+        self._hatalar.pop(ip, None)
         oturum.cihaz = str(m.get('cihaz', '?'))[:40]
         if m.get('rol', 'operator') == 'operator' and self.operator is None:
             self.operator, oturum.rol = oturum, 'operator'
         else:
             oturum.rol = 'izleyici'
         oturum.son_gelen = self._saat()
-        self.log('info', f'#{oturum.no} {ws.uzak} ({oturum.cihaz}) bağlandı: {oturum.rol}')
+        kilit = '🔒' if getattr(ws, 'sifreli', False) else '⚠ şifresiz'
+        self.log('info', f'#{oturum.no} {ws.uzak} ({oturum.cihaz}) bağlandı: {oturum.rol} [{kilit}]')
         await ws.metin_gonder(json_yaz(
             'hos_geldin', rol=oturum.rol, operator=oturum.rol == 'operator',
             yer_stt=self.stt is not None, stt_motoru=self.stt_motoru,

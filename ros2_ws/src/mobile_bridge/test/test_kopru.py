@@ -5,6 +5,7 @@ import asyncio
 import base64
 import json
 import os
+import ssl
 import struct
 import sys
 
@@ -14,6 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from mobile_bridge.kopru import ACIL_METIN, Kopru  # noqa: E402
 from mobile_bridge.protokol import adimlar_aciklamasi, ses_parcasi_coz  # noqa: E402
+from mobile_bridge.tls import parmak_izi, sertifika_uret, sunucu_baglami  # noqa: E402
 from mobile_bridge.ws import kabul_anahtari, sunucu_baslat  # noqa: E402
 
 
@@ -38,8 +40,8 @@ class SahteRos:
 class Telefon:
     """maskeli çerçeveler yollayan minimal WebSocket istemcisi (flutter'ın yaptığı gibi)"""
 
-    async def baglan(self, port, yol='/telsiz'):
-        self.r, self.w = await asyncio.open_connection('127.0.0.1', port)
+    async def baglan(self, port, yol='/telsiz', ssl_baglami=None):
+        self.r, self.w = await asyncio.open_connection('127.0.0.1', port, ssl=ssl_baglami)
         anahtar = base64.b64encode(os.urandom(16)).decode()
         self.w.write((f'GET {yol} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
                       f'Sec-WebSocket-Key: {anahtar}\r\nSec-WebSocket-Version: 13\r\n\r\n').encode())
@@ -86,14 +88,14 @@ class Telefon:
         self.w.close()
 
 
-def calistir(senaryo, **kopru_ayari):
+def calistir(senaryo, sunucu_ayari=None, **kopru_ayari):
     """köprüyü rastgele portta açıp senaryoyu (async) çalıştırır"""
     async def ana():
         ros = SahteRos()
         ayar = dict(token='T', bitis_sessizlik_s=0.1, acil_onay_s=0.3, komut_bekleme_s=1.0)
         ayar.update(kopru_ayari)
         kopru = Kopru(ros, **ayar)
-        sunucu = await sunucu_baslat(kopru.baglanti, '127.0.0.1', 0)
+        sunucu = await sunucu_baslat(kopru.baglanti, '127.0.0.1', 0, **(sunucu_ayari or {}))
         port = sunucu.sockets[0].getsockname()[1]
         bekci = asyncio.ensure_future(kopru.bekci(0.05))
         try:
@@ -116,6 +118,104 @@ def test_yanlis_token_reddedilir():
         assert (await t.merhaba(token='yanlis')) == {'tip': 'hata', 'kod': 'yetkisiz', 'mesaj': 'token yanlış'}
         assert (await t.al())['tip'] == '__kapandi__'
     calistir(s)
+
+
+def test_art_arda_yanlis_token_adresi_engeller():
+    async def s(port, kopru, ros):
+        for _ in range(3):
+            t = await Telefon().baglan(port)
+            assert (await t.merhaba(token='yanlis'))['mesaj'] == 'token yanlış'
+            t.kapat()
+        t = await Telefon().baglan(port)  # doğru token bile engel süresince reddedilir
+        m = await t.merhaba(token='T')
+        assert m['kod'] == 'yetkisiz' and 'çok fazla' in m['mesaj']
+        t.kapat()
+    calistir(s, hatali_deneme_siniri=3, engel_s=30.0)
+
+
+def test_dogru_token_hata_sayacini_sifirlar():
+    async def s(port, kopru, ros):
+        for token in ('yanlis', 'T', 'yanlis', 'T'):
+            t = await Telefon().baglan(port)
+            m = await t.merhaba(token=token)
+            assert m['tip'] == ('hos_geldin' if token == 'T' else 'hata')
+            t.kapat()
+            await bir_an()
+    calistir(s, hatali_deneme_siniri=2)
+
+
+def test_baglanti_siniri_asilinca_503():
+    async def s(port, kopru, ros):
+        ilk = await Telefon().baglan(port)
+        await ilk.merhaba()
+        r, w = await asyncio.open_connection('127.0.0.1', port)
+        w.write(b'GET /telsiz HTTP/1.1\r\nHost: x\r\n\r\n')
+        assert (await r.readline()).startswith(b'HTTP/1.1 503')
+        w.close()
+        ilk.kapat()
+    calistir(s, sunucu_ayari={'en_cok_baglanti': 1})
+
+
+@pytest.fixture
+def sertifika(tmp_path):
+    sert, anah = tmp_path / 's.pem', tmp_path / 'a.pem'
+    sertifika_uret(sert, anah)
+    assert oct(anah.stat().st_mode & 0o777) == '0o600'
+    return sert, anah
+
+
+def _sabitleyen_istemci(beklenen_izi):
+    """telefonun yaptığı gibi: CA yok, sertifikayı SHA-256 parmak izine göre doğrula"""
+    baglam = ssl.create_default_context()
+    baglam.check_hostname = False
+    baglam.verify_mode = ssl.CERT_NONE
+
+    async def dogrula(t):
+        import hashlib
+        der = t.w.get_extra_info('ssl_object').getpeercert(binary_form=True)
+        assert hashlib.sha256(der).hexdigest().upper() == beklenen_izi
+    return baglam, dogrula
+
+
+def test_tls_wss_uzerinden_merhaba_ve_parmak_izi(sertifika):
+    sert, anah = sertifika
+    izi = parmak_izi(sert)
+    assert len(izi) == 64
+
+    async def s(port, kopru, ros):
+        baglam, dogrula = _sabitleyen_istemci(izi)
+        t = await Telefon().baglan(port, ssl_baglami=baglam)
+        await dogrula(t)
+        assert (await t.merhaba())['tip'] == 'hos_geldin'
+        t.yolla('metin', id=1, metin='kalk')
+        await bir_an()
+        assert ros.metinler == ['kalk']
+        t.kapat()
+    calistir(s, sunucu_ayari={'ssl_baglami': sunucu_baglami(sert, anah)})
+
+
+def test_tls_sunucusu_sifresiz_istemciyi_kabul_etmez(sertifika):
+    async def s(port, kopru, ros):
+        r, w = await asyncio.open_connection('127.0.0.1', port)
+        w.write(b'GET /telsiz HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n\r\n')
+        veri = await asyncio.wait_for(r.read(100), 6.0)
+        assert not veri.startswith(b'HTTP/1.1 101')
+        w.close()
+    calistir(s, sunucu_ayari={'ssl_baglami': sunucu_baglami(*sertifika)})
+
+
+def test_tls_eski_surumu_reddeder(sertifika):
+    async def s(port, kopru, ros):
+        baglam = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        baglam.check_hostname, baglam.verify_mode = False, ssl.CERT_NONE
+        try:
+            baglam.maximum_version = ssl.TLSVersion.TLSv1_1
+            baglam.minimum_version = ssl.TLSVersion.TLSv1
+        except (ValueError, ssl.SSLError):
+            pytest.skip('yerel openssl TLS 1.1 desteklemiyor')
+        with pytest.raises((ssl.SSLError, ConnectionError)):
+            await asyncio.open_connection('127.0.0.1', port, ssl=baglam)
+    calistir(s, sunucu_ayari={'ssl_baglami': sunucu_baglami(*sertifika)})
 
 
 def test_yanlis_yol_404():

@@ -50,7 +50,7 @@ class TelsizSohbetServisi implements SohbetServisi, AcilDurdurabilir {
   Future<void> _baglan() async {
     final a = BaglantiAdresi.coz(adres());
     if (a == null) {
-      throw const FormatException('ws://IP:8765/telsiz?token=... biçiminde olmalı (sağ üst menü → Sunucu adresi)');
+      throw const FormatException('wss://IP:8765/telsiz?token=...&parmakizi=... biçiminde olmalı (sağ üst menü → Sunucu adresi)');
     }
     if (_bagli && a == _adres) return;
     final simdiki = baglanti.durum.value;

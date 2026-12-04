@@ -5,6 +5,7 @@
 import asyncio
 import base64
 import hashlib
+import ssl
 import struct
 from typing import Awaitable, Callable, Optional, Union
 from urllib.parse import urlsplit
@@ -50,7 +51,9 @@ class WSBaglanti:
         self._kilit = asyncio.Lock()
         self.kapali = False
         adres = yazici.get_extra_info('peername')
+        self.ip = str(adres[0]) if adres else '?'
         self.uzak = f"{adres[0]}:{adres[1]}" if adres else '?'
+        self.sifreli = yazici.get_extra_info('ssl_object') is not None
 
     async def _yaz(self, veri: bytes):
         if self.kapali:
@@ -169,19 +172,35 @@ async def _el_sikis(okuyucu, yazici, yol: str) -> Optional[str]:
 
 
 async def sunucu_baslat(isleyici: Callable[[WSBaglanti], Awaitable[None]], host: str, port: int,
-                        yol: str = '/telsiz', en_buyuk_mesaj: int = 1 << 20) -> asyncio.AbstractServer:
-    """her yeni WebSocket bağlantısı için 'isleyici(baglanti)' çağrılır"""
+                        yol: str = '/telsiz', en_buyuk_mesaj: int = 1 << 20,
+                        ssl_baglami: Optional[ssl.SSLContext] = None,
+                        en_cok_baglanti: int = 0) -> asyncio.AbstractServer:
+    """her yeni WebSocket bağlantısı için 'isleyici(baglanti)' çağrılır
+
+    ssl_baglami verilirse sunucu wss:// (TLS) konuşur; en_cok_baglanti > 0 ise fazlası 503 alır.
+    """
+    acik = 0
 
     async def _istemci(okuyucu, yazici):
+        nonlocal acik
+        acik += 1
         try:
+            if en_cok_baglanti and acik > en_cok_baglanti:
+                yazici.write(b'HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n'
+                             b'Connection: close\r\n\r\n')
+                return
             if await _el_sikis(okuyucu, yazici, yol) is None:
-                yazici.close()
                 return
             await isleyici(WSBaglanti(okuyucu, yazici, en_buyuk_mesaj))
+        except (ConnectionError, ssl.SSLError):
+            pass
         finally:
+            acik -= 1
             try:
                 yazici.close()
             except Exception:  # noqa: BLE001
                 pass
 
-    return await asyncio.start_server(_istemci, host, port)
+    if ssl_baglami is None:
+        return await asyncio.start_server(_istemci, host, port)
+    return await asyncio.start_server(_istemci, host, port, ssl=ssl_baglami, ssl_handshake_timeout=5.0)
