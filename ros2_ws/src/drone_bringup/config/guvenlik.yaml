@@ -1,25 +1,22 @@
-# mission_executor parametreleri
+# mission_executor parametreleri (executor_node.py okur; verilmeyen safety.py varsayilanidir)
 mission_executor:
   ros__parameters:
-    # guvenlik limitleri (safety.py)
-    max_irtifa: 600.0 # m, yerden - gercek ucusta shgm kurallarina gore dusur
+    # guvenlik limitleri (safety.py DroneSafetyValidator) - degerler safety.py varsayilanlari
+    max_irtifa: 50.0 # m, kalkis noktasina gore tavan (gercek ucusta SHGM kurallarina gore)
     min_irtifa: 2.0 # m, havadayken alcalinabilecek en alt nokta ("in" haric)
-    max_adim_mesafe: 1000.0 # m, tek komutta en fazla 3B yer degistirme
-    geofence_yaricap: 1500.0 # m, kalkis noktasindan yatay uzaklik
+    max_adim_mesafe: 50.0 # m, tek goreli komutta en fazla 3B yer degistirme
+    geofence_yaricap: 300.0 # m, kalkis noktasindan yatay uzaklik (harita en_uzak_m ile uyumlu)
     min_batarya: 0.25 # 0..1; altinda yalnizca in / eve_don / dur
-    max_bekle_saniye: 300.0
-    max_hiz: 15.0 # m/s, hiz_ayarla ust siniri
-    varsayilan_kalkis_irtifa: 10.0 # m, "kalk" irtifa verilmezse
+    max_bekle_saniye: 60.0
+    min_hiz: 0.5 # m/s
+    max_hiz: 12.0 # m/s, hiz_ayarla ve komuta ozel hiz ust siniri
+    varsayilan_kalkis_irtifa: 3.0 # m, "kalk" irtifa verilmezse
 
     # yurutucu
     frekans_hz: 20.0 # setpoint akisi (PX4 en az 2 hz ister)
-    offboard_isinma_tik: 20 # offboard/arm oncesi setpoint sayisi (~1 sn)
     varis_esigi_m: 0.5 # "bitti" icin hedefe mesafe
     varis_hiz_esigi_mps: 0.3 # "bitti" icin hiz
-    yaw_esigi_derece: 5.0
-    hiz_mps: 0.0 # 0 = PX4'un kendi hiz limitleri (MPC_*_VEL_MAX)
-    px4_on_ek: /fmu
-
-    # gecikme olcumu (gorev 3.5, /latency/olcum)
-    olcum_hiz_esigi_mps: 0.2 # t5: hiz vektoru bu kadar degisince "drone tepki verdi"
-    olcum_zaman_asimi_s: 5.0 # hareket etmeyen komutta (bekle, hiz_ayarla) t5 bos kalir
+    yaw_esigi_rad: 0.17 # ~10 derece
+    varis_bekleme_s: 0.3 # esiklerin altinda bu kadar kalinca adim biter
+    mod_max_deneme: 5 # in / eve_don PX4'e en cok kac kez gonderilir
+    telemetri_zaman_asimi_s: 0.5 # bundan eski PX4 verisi "bayat" sayilir

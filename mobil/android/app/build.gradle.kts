@@ -24,6 +24,10 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("debug")
+            // R8 kapali: shared_preferences, Kotlin siniflarini JNI ile adindan buluyor.
+            // Kucultme/yeniden adlandirma acilista beyaz ekrana yol aciyor.
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }

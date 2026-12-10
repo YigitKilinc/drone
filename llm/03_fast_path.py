@@ -30,6 +30,16 @@ from acil_kelimeler import ACIL_KELIMELER, acil_mi  # noqa: E402,F401
 # cümlenin başında/sonunda anlam değiştirmeyen dolgu kelimeleri
 DOLGU = frozenset({'lütfen', 'lutfen', 'hemen', 'şimdi', 'simdi', 'hadi', 'drone', 'tamam', 'haydi'})
 
+# üçüncü tekil emir ekleri: "drone 10 metre yükselsin" -> "10 m yüksel"
+EMIR_EKLERI = {
+    'yükselsin': 'yüksel', 'alçalsın': 'alçal', 'tırmansın': 'tırman', 'çıksın': 'çık',
+    'insin': 'in', 'kalksın': 'kalk', 'havalansın': 'havalan', 'gitsin': 'git',
+    'uçsun': 'uç', 'dönsün': 'dön', 'beklesin': 'bekle'
+}
+
+# zincirli cümlede adımları ayıran bağlaç ("ardından", "daha sonra" normalizasyonda 'sonra' olur)
+ZINCIR_AYRACI = re.compile(r'(?:\s+ve)?(?:\s+ondan)?\s+sonra\s+')
+
 # sayı yakalama deseni
 N = r'(\d+(?:\.\d+)?)'
 
@@ -184,16 +194,33 @@ def coz(metin: str) -> Optional[Dict[str, Any]]:
     if acil_mi(metin):
         return _adim(komut='dur')
 
-    # 2. baştaki ve sondaki dolguları temizleme
-    temiz = _dolgu_temizle(metin)
+    # 2. baştaki ve sondaki dolguları temizleme, emir eklerini sadeleştirme
+    temiz = ' '.join(EMIR_EKLERI.get(t, t) for t in _dolgu_temizle(metin).split())
 
-    # 3. önceden derlenmiş kuralları sırayla kontrol et
+    # 3. tek adımlık komut
+    tek = _tek_adim(temiz)
+    if tek is not None:
+        return tek
+
+    # 4. zincirli komut: "önce X sonra Y"; adımların HEPSİ tanınmazsa cümle llm'e gider
+    parcalar = ZINCIR_AYRACI.split(re.sub(r'^önce\s+', '', temiz))
+    if len(parcalar) < 2:
+        return None
+    adimlar = []
+    for parca in parcalar:
+        sonuc = _tek_adim(_dolgu_temizle(parca))
+        if sonuc is None:
+            return None
+        adimlar.extend(sonuc['adimlar'])
+    return {'adimlar': adimlar}
+
+
+def _tek_adim(metin: str) -> Optional[Dict[str, Any]]:
+    """önceden derlenmiş kuralları sırayla dener"""
     for desen, uretici in _DERLENMIS:
-        m = desen.fullmatch(temiz)
+        m = desen.fullmatch(metin)
         if m is not None:
             return uretici(m)
-
-    # eşleşme yoksa (karmaşık çok adımlı cümleler) -> llm'e devret
     return None
 
 
@@ -259,7 +286,8 @@ if __name__ == "__main__":
 
     # repodaki 12 karmaşık komut (fast-path bunları llm'e devretmelidir -> None)
     KARMASIK_TESTLER = [
-        'önce 20 metre yüksel sonra kuzeye 50 metre git',
+        '5 saniye sonra in',
+        'önce 20 metre yüksel sonra en yakın hastaneye git',
         'kalk ve otuz metre ileri git',
         'biraz yükselsene kırk metre kadar',
         'yüksekliği iki yüz metreye ayarla',
@@ -273,8 +301,24 @@ if __name__ == "__main__":
         'ileri git',
     ]
 
+    # zincirli ve emir ekli komutlar
+    def _a(komut, **kw):
+        return {'komut': komut, **kw}
+
+    ZINCIR_TESTLER = [
+        ('drone 10 metre yükselsin', [_a('yuksel', metre=10.0)]),
+        ('5 metre alçalsın', [_a('alcal', metre=5.0)]),
+        ('drone insin', [_a('in')]),
+        ('önce 10 metre Yüksel sonra 5 metre alçal', [_a('yuksel', metre=10.0), _a('alcal', metre=5.0)]),
+        ('önce 20 metre yüksel sonra kuzeye 50 metre git',
+         [_a('yuksel', metre=20.0), _a('git_yon', yon='kuzey', metre=50.0)]),
+        ('kalk, ardından 10 metre yüksel ve sonra in',
+         [_a('kalk'), _a('yuksel', metre=10.0), _a('in')]),
+        ('drone 10 metre yükselsin daha sonra eve dönsün', [_a('yuksel', metre=10.0), _a('eve_don')]),
+    ]
+
     basarili = 0
-    toplam_test = len(BASIT_TESTLER) + len(KARMASIK_TESTLER)
+    toplam_test = len(BASIT_TESTLER) + len(KARMASIK_TESTLER) + len(ZINCIR_TESTLER)
 
     t0 = time.perf_counter()
 
@@ -300,6 +344,14 @@ if __name__ == "__main__":
         else:
             print(f"❌ [Hata - Karmaşık] '{cumle}' (Normalize: '{norm}')")
             print(f"   -> Çıktı: {sonuc} (Beklenen: None -> LLM)")
+
+    # 3. zincirli ve emir ekli komut testleri
+    for cumle, beklenen in ZINCIR_TESTLER:
+        sonuc = coz(normalize(cumle))
+        if sonuc == {'adimlar': beklenen}:
+            basarili += 1
+        else:
+            print(f"❌ [Hata - Zincir] '{cumle}' -> {sonuc} (Beklenen: {beklenen})")
 
     dt_ms = (time.perf_counter() - t0) * 1000
 

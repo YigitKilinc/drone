@@ -30,6 +30,8 @@ adim_px4() {
   echo ">>> [0.4] PX4-Autopilot ($PX4_VERSION)"
   if [ ! -d "$PX4_DIR" ]; then
     git clone https://github.com/PX4/PX4-Autopilot.git --recursive -b "$PX4_VERSION" "$PX4_DIR"
+  else
+    echo "    $PX4_DIR zaten var; surumu: $(git -C "$PX4_DIR" describe --tags 2>/dev/null || echo bilinmiyor)"
   fi
   bash "$PX4_DIR/Tools/setup/ubuntu.sh" --no-nuttx
   echo "PX4 bagimliliklari kuruldu. Oturumu kapatip ac, sonra:"
@@ -39,8 +41,7 @@ adim_px4() {
 adim_agent() {
   echo ">>> [0.5] Micro XRCE-DDS Agent"
   if [ ! -d "$XRCE_AGENT_DIR" ]; then
-    # PX4 dokumani belirli bir etiket oneriyorsa -b ile onu kullan
-    git clone https://github.com/eProsima/Micro-XRCE-DDS-Agent.git "$XRCE_AGENT_DIR"
+    git clone -b "$XRCE_AGENT_VERSION" https://github.com/eProsima/Micro-XRCE-DDS-Agent.git "$XRCE_AGENT_DIR"
   fi
   mkdir -p "$XRCE_AGENT_DIR/build"
   (cd "$XRCE_AGENT_DIR/build" && cmake .. && make -j"$(nproc)" && sudo make install)
@@ -51,7 +52,6 @@ adim_workspace() {
   echo ">>> [0.5] ros2_ws: px4_msgs ($PX4_MSGS_BRANCH) + px4_ros_com + kendi paketlerimiz"
   local src="$LLM_DRONE_DIR/ros2_ws/src"
   [ -d "$src/px4_msgs" ] || git clone -b "$PX4_MSGS_BRANCH" https://github.com/PX4/px4_msgs.git "$src/px4_msgs"
-  [ -d "$src/px4_ros_com" ] || git clone https://github.com/PX4/px4_ros_com.git "$src/px4_ros_com"
   "$(dirname "$0")/derle.sh"
 }
 

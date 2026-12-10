@@ -20,7 +20,7 @@ fi
 
 tmux new-session -d -s $OTURUM -n px4 \
   "cd $PX4_DIR && PX4_HOME_LAT=$PX4_HOME_LAT PX4_HOME_LON=$PX4_HOME_LON PX4_HOME_ALT=$PX4_HOME_ALT HEADLESS=${HEADLESS:-} make px4_sitl gz_x500; bash"
-tmux new-window -t $OTURUM -n agent "MicroXRCEAgent udp4 -p 8888; bash"
+tmux new-window -t $OTURUM -n agent "LD_LIBRARY_PATH=$LD_LIBRARY_PATH MicroXRCEAgent udp4 -p 8888; bash"
 tmux new-window -t $OTURUM -n llm "$LLM_KOMUT; bash"
 tmux new-window -t $OTURUM -n ros \
   "$ROS_SRC && sleep 8 && GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY:-} ros2 launch drone_bringup harita.launch.py $LAUNCH_ARG; bash"

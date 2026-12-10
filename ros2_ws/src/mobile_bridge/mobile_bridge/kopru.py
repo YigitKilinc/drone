@@ -4,10 +4,16 @@
 
 import asyncio
 import hmac
+import ipaddress
 import itertools
+import json
+import os
+import secrets
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
 
 from mobile_bridge.protokol import (
@@ -24,6 +30,38 @@ class RosArayuzu(Protocol):
     def ses_metni_yayinla(self, metin: str, konusma_s: float) -> None: ...
     def acil_dur_yayinla(self) -> None: ...
     def iptal_yayinla(self) -> None: ...  # parser: bekleyen (llm'deki) cümleleri yayınlama
+
+
+ADMIN_TIPLERI = frozenset({'admin_durum_iste', 'yasakla', 'yasak_kaldir', 'kullanici_ekle', 'kullanici_rol',
+                           'kullanici_iptal', 'token_yenile', 'kullanici_adresi_iste'})
+ADMIN_ROLU = 'admin'  # oturum rolü (telefondan istenen ve yönetici ekranının kullandığı)
+# kullanıcı rolleri (token'a bağlı üst sınır): yonetici >= operator >= izleyici
+ROLLER = ('yonetici', 'operator', 'izleyici')
+RUTBE = {'izleyici': 0, 'operator': 1, 'yonetici': 2}
+ORTAK_TOKEN_MODLARI = ('izleyici', 'operator', 'kapali')
+
+
+@dataclass
+class Kullanici:
+    id: str
+    ad: str
+    rol: str
+    token: str
+    olusturma: float  # epoch saniye
+    iptal: bool = False  # True: token geçersiz (kayıt kalır; token_yenile ile yeniden açılır)
+
+    def genel(self) -> Dict[str, Any]:
+        """yönetici listesine giden hali: token ASLA dahil edilmez"""
+        return {'id': self.id, 'ad': self.ad, 'rol': self.rol, 'olusturma': self.olusturma, 'iptal': self.iptal}
+
+
+@dataclass
+class Yasak:
+    ip: str
+    sebep: str
+    zaman: float  # epoch saniye
+    otomatik: bool  # True = art arda hatalı token, False = yönetici elle yasakladı
+    deneme: int = 0  # yasaklıyken kapıyı çalma sayısı
 
 
 @dataclass
@@ -43,6 +81,9 @@ class Oturum:
     rol: str = ''  # '' = henüz merhaba yok
     cihaz: str = '?'
     komut_verdi: bool = False
+    yonetici_hazir: bool = False  # admin_durum gönderildi: canlı günlük/yasak akışı başlayabilir
+    kullanici_id: str = ''  # kişisel token ile girdiyse hangi kullanıcı ('' = ortak token / yönetici anahtarı)
+    kullanici_ad: str = ''
     ptt: Dict[int, PttKaydi] = field(default_factory=dict)
 
 
@@ -62,17 +103,35 @@ class Kopru:
                  en_uzun_konusma_s: float = 30.0, baglanti_koparsa_dur: bool = True,
                  olum_s: float = 3.0, merhaba_s: float = 5.0, komut_bekleme_s: float = 20.0,
                  bitis_sessizlik_s: float = 1.5, acil_onay_s: float = 2.0,
-                 hatali_deneme_siniri: int = 5, engel_s: float = 60.0, saat=time.monotonic):
-        self.ros, self.token, self.stt, self.stt_motoru, self.log = ros, token, stt, stt_motoru, log
+                 hatali_deneme_siniri: int = 5, admin_token: str = '',
+                 yasak_dosyasi: Optional[Path] = None, gunluk_boyutu: int = 500,
+                 kullanici_dosyasi: Optional[Path] = None, ortak_token_modu: str = 'izleyici',
+                 adres_tabani: str = '', saat=time.monotonic):
+        if ortak_token_modu not in ORTAK_TOKEN_MODLARI:
+            raise ValueError(f'ortak_token_modu {ORTAK_TOKEN_MODLARI} olmalı: {ortak_token_modu!r}')
+        self.ros, self.token, self.stt, self.stt_motoru = ros, token, stt, stt_motoru
+        self._dis_log = log
+        self.log = self._logla  # her kayıt hem terminale, hem yönetici günlüğüne gider
+        self.admin_token = admin_token  # boş = yönetici arayüzü kapalı
+        # geçiş: ortak token (`token`) artık yalnızca izleyici; 'operator' = eski davranış, 'kapali' = reddet
+        self.ortak_token_modu = ortak_token_modu
+        self.adres_tabani = adres_tabani  # 'wss://ip:port/yol?parmakizi=..' (token'sız): kişisel adres için
+        self.kullanicilar: Dict[str, Kullanici] = {}
+        self._kullanici_dosyasi = kullanici_dosyasi
+        self._iptal_denemeleri: Dict[str, int] = {}
+        self.gunluk: deque = deque(maxlen=gunluk_boyutu)
         self.en_buyuk_pcm = int(en_uzun_konusma_s * ORNEKLEME_HZ * ORNEK_BAYT)
         self.en_uzun_konusma_s = en_uzun_konusma_s
         self.baglanti_koparsa_dur, self.olum_s, self.merhaba_s = baglanti_koparsa_dur, olum_s, merhaba_s
         self.komut_bekleme_s, self.bitis_sessizlik_s, self.acil_onay_s = (
             komut_bekleme_s, bitis_sessizlik_s, acil_onay_s)
         self._saat = saat
-        # token deneme-yanılma koruması: ip -> (art arda hatalı deneme, engelin bittiği an)
-        self.hatali_deneme_siniri, self.engel_s = hatali_deneme_siniri, engel_s
-        self._hatalar: Dict[str, Tuple[int, float]] = {}
+        # token deneme-yanılma koruması: art arda hatalı deneme sınırı aşılınca ip, bir yönetici
+        # yasağı kaldırana kadar yasaklanır (süre dolunca kendiliğinden açılmaz)
+        self.hatali_deneme_siniri = hatali_deneme_siniri
+        self._hatalar: Dict[str, int] = {}
+        self.yasaklar: Dict[str, Yasak] = {}
+        self._yasak_dosyasi = yasak_dosyasi
         self.oturumlar: List[Oturum] = []
         self.operator: Optional[Oturum] = None
         self.aktif: Optional[Tur] = None
@@ -80,6 +139,8 @@ class Kopru:
         self._sayac = itertools.count(1)
         self._gorevler = set()
         self._stt_havuzu = ThreadPoolExecutor(max_workers=1, thread_name_prefix='telsiz_stt')
+        self._yasaklari_yukle()  # oturumlar/gunluk hazır olduktan sonra (hata günlüğe yazabilir)
+        self._kullanicilari_yukle()
 
     # gönderim
     def _yolla(self, oturum: Oturum, tip: str, **alanlar):
@@ -90,8 +151,195 @@ class Kopru:
 
     def _herkese(self, tip: str, **alanlar):
         for o in self.oturumlar:
-            if o.rol:
+            if o.rol and o.rol != ADMIN_ROLU:
                 self._yolla(o, tip, **alanlar)
+
+    # günlük, yasaklar ve yönetici arayüzü
+    def _logla(self, seviye: str, mesaj: str):
+        kayit = {'t': int(time.time() * 1000), 'seviye': seviye, 'mesaj': mesaj}
+        self.gunluk.append(kayit)
+        self._dis_log(seviye, mesaj)
+        self._yoneticilere('admin_log', **kayit)
+
+    def _yoneticilere(self, tip: str, **alanlar):
+        for o in self.oturumlar:
+            if o.rol == ADMIN_ROLU and o.yonetici_hazir:
+                self._yolla(o, tip, **alanlar)
+
+    def yasak_listesi(self) -> List[Dict[str, Any]]:
+        return [asdict(y) for y in sorted(self.yasaklar.values(), key=lambda y: -y.zaman)]
+
+    def _yasaklari_yukle(self):
+        if self._yasak_dosyasi is None or not self._yasak_dosyasi.is_file():
+            return
+        try:
+            for k in json.loads(self._yasak_dosyasi.read_text()):
+                y = Yasak(str(k['ip']), str(k.get('sebep', '')), float(k.get('zaman', 0)),
+                          bool(k.get('otomatik', False)), int(k.get('deneme', 0)))
+                self.yasaklar[y.ip] = y
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            self.log('warn', f'yasak listesi okunamadı ({self._yasak_dosyasi}): {e}')
+
+    def _json_kaydet(self, yol: Optional[Path], veri: Any, ne: str):
+        """yalnızca sahibine okunur, atomik (geçici dosya + replace) yazım"""
+        if yol is None:
+            return
+        try:
+            yol.parent.mkdir(parents=True, exist_ok=True)
+            gecici = yol.with_suffix('.tmp')
+            fd = os.open(gecici, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, 'w') as f:
+                json.dump(veri, f, ensure_ascii=False)
+            os.replace(gecici, yol)
+        except OSError as e:
+            self.log('warn', f'{ne} yazılamadı ({yol}): {e}')
+
+    def _yasaklari_kaydet(self):
+        self._json_kaydet(self._yasak_dosyasi, self.yasak_listesi(), 'yasak listesi')
+
+    def yasakla(self, ip: str, sebep: str, otomatik: bool = False):
+        if ip in self.yasaklar:
+            return
+        self.yasaklar[ip] = Yasak(ip, sebep, time.time(), otomatik)
+        self._hatalar.pop(ip, None)
+        self._yasaklari_kaydet()
+        self.log('warn', f'🚫 {ip} yasaklandı: {sebep}')
+        for o in list(self.oturumlar):  # bağlı olanları at (yönetici oturumları hariç)
+            if o.rol and o.rol != ADMIN_ROLU and getattr(o.ws, 'ip', None) == ip:
+                g = asyncio.ensure_future(o.ws.kapat(1008, 'yasaklandı'))
+                self._gorevler.add(g)
+                g.add_done_callback(self._gorevler.discard)
+        self._yoneticilere('admin_yasaklar', yasaklar=self.yasak_listesi())
+
+    def yasagi_kaldir(self, ip: str) -> bool:
+        if self.yasaklar.pop(ip, None) is None:
+            return False
+        self._hatalar.pop(ip, None)
+        self._yasaklari_kaydet()
+        self.log('info', f'✅ {ip} yasağı kaldırıldı')
+        self._yoneticilere('admin_yasaklar', yasaklar=self.yasak_listesi())
+        return True
+
+    # kişisel kullanıcılar (token'a bağlı rol; ip'ye bakılmaz, yasaklardan bağımsızdır)
+    def _kullanicilari_yukle(self):
+        if self._kullanici_dosyasi is None or not self._kullanici_dosyasi.is_file():
+            return
+        try:
+            for k in json.loads(self._kullanici_dosyasi.read_text()):
+                u = Kullanici(str(k['id']), str(k['ad']), str(k['rol']), str(k['token']),
+                              float(k.get('olusturma', 0)), bool(k.get('iptal', False)))
+                if u.rol in ROLLER and u.token:
+                    self.kullanicilar[u.id] = u
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            self.log('warn', f'kullanıcı listesi okunamadı ({self._kullanici_dosyasi}): {e}')
+
+    def _kullanicilari_kaydet(self):
+        self._json_kaydet(self._kullanici_dosyasi, [asdict(u) for u in self.kullanicilar.values()],
+                          'kullanıcı listesi')
+
+    def kullanici_listesi(self) -> List[Dict[str, Any]]:
+        return [u.genel() for u in sorted(self.kullanicilar.values(), key=lambda u: u.olusturma)]
+
+    def _kullanici_bul(self, token: str) -> Optional[Kullanici]:
+        if not token:
+            return None
+        bulunan = None
+        for u in self.kullanicilar.values():  # hepsiyle karşılaştır: erken çıkış süre farkı vermesin
+            if hmac.compare_digest(token.encode(), u.token.encode()):
+                bulunan = u
+        return bulunan
+
+    def kullanici_adresi(self, u: Kullanici) -> str:
+        if not self.adres_tabani:
+            return ''
+        return f"{self.adres_tabani}{'&' if '?' in self.adres_tabani else '?'}token={u.token}"
+
+    def _kullanici_degisti(self):
+        self._kullanicilari_kaydet()
+        self._yoneticilere('admin_kullanicilar', kullanicilar=self.kullanici_listesi())
+
+    def _kullanicinin_oturumlarini_kapat(self, u: Kullanici, sebep: str):
+        for o in list(self.oturumlar):
+            if o.kullanici_id == u.id:
+                g = asyncio.ensure_future(o.ws.kapat(1008, sebep))
+                self._gorevler.add(g)
+                g.add_done_callback(self._gorevler.discard)
+
+    def kullanici_ekle(self, ad: str, rol: str) -> Kullanici:
+        u = Kullanici(secrets.token_hex(4), ad, rol, secrets.token_urlsafe(18), time.time())
+        self.kullanicilar[u.id] = u
+        self.log('info', f'👤 kullanıcı eklendi: {u.ad} ({u.rol}, #{u.id})')
+        self._kullanici_degisti()
+        return u
+
+    def _kullanici_adres_yolla(self, oturum: Oturum, u: Kullanici):
+        self._yolla(oturum, 'kullanici_adresi', id=u.id, ad=u.ad, rol=u.rol, token=u.token,
+                    adres=self.kullanici_adresi(u))
+
+    def _admin_kullanici_mesaji(self, oturum: Oturum, tip: str, m: Dict[str, Any]):
+        def hata(kod, mesaj):
+            self._yolla(oturum, 'hata', kod=kod, mesaj=mesaj)
+
+        if tip == 'kullanici_ekle':
+            ad = ' '.join(str(m.get('ad', '')).split())[:40]
+            if not ad:
+                return hata('gecersiz_ad', 'kullanıcı adı boş olamaz')
+            if m.get('rol') not in ROLLER:
+                return hata('gecersiz_rol', f'rol {", ".join(ROLLER)} olmalı')
+            self._kullanici_adres_yolla(oturum, self.kullanici_ekle(ad, m['rol']))
+            return
+        u = self.kullanicilar.get(str(m.get('id', '')))
+        if u is None:
+            return hata('kullanici_yok', 'böyle bir kullanıcı yok')
+        if tip == 'kullanici_adresi_iste':
+            self._kullanici_adres_yolla(oturum, u)
+        elif tip == 'kullanici_rol':
+            if m.get('rol') not in ROLLER:
+                return hata('gecersiz_rol', f'rol {", ".join(ROLLER)} olmalı')
+            if u.rol != m['rol']:
+                self.log('info', f'👤 {u.ad}: rol {u.rol} -> {m["rol"]} (#{u.id})')
+                u.rol = m['rol']
+                self._kullanici_degisti()
+                self._kullanicinin_oturumlarini_kapat(u, 'rol değişti')  # yeni rolle yeniden bağlansın
+        elif tip == 'kullanici_iptal':
+            if not u.iptal:
+                u.iptal = True
+                self.log('warn', f'👤 {u.ad}: token iptal edildi (#{u.id})')
+                self._kullanici_degisti()
+                self._kullanicinin_oturumlarini_kapat(u, 'erişim iptal edildi')
+        elif tip == 'token_yenile':
+            u.token, u.iptal = secrets.token_urlsafe(18), False
+            self.log('info', f'👤 {u.ad}: token yenilendi (#{u.id})')
+            self._kullanici_degisti()
+            self._kullanicinin_oturumlarini_kapat(u, 'token yenilendi')
+            self._kullanici_adres_yolla(oturum, u)
+
+    def _admin_durumu(self, oturum: Oturum):
+        self._yolla(oturum, 'admin_durum', yasaklar=self.yasak_listesi(), loglar=list(self.gunluk)[-200:],
+                    hatali_deneme_siniri=self.hatali_deneme_siniri, kullanicilar=self.kullanici_listesi(),
+                    ortak_token_modu=self.ortak_token_modu)
+        oturum.yonetici_hazir = True
+
+    def _admin_mesaj(self, oturum: Oturum, m: Dict[str, Any]):
+        tip = m['tip']
+        if tip == 'ping':
+            self._yolla(oturum, 'pong', t=m.get('t'))
+        elif tip == 'admin_durum_iste':
+            self._admin_durumu(oturum)
+        elif tip in ('kullanici_ekle', 'kullanici_rol', 'kullanici_iptal', 'token_yenile', 'kullanici_adresi_iste'):
+            self._admin_kullanici_mesaji(oturum, tip, m)
+        elif tip in ('yasakla', 'yasak_kaldir'):
+            try:
+                ip = str(ipaddress.ip_address(str(m.get('ip', '')).strip()))
+            except ValueError:
+                self._yolla(oturum, 'hata', kod='gecersiz_ip', mesaj=f"geçersiz IP: {str(m.get('ip', ''))[:45]}")
+                return
+            if tip == 'yasakla':
+                self.yasakla(ip, f'yönetici elle yasakladı (#{oturum.no})')
+            elif not self.yasagi_kaldir(ip):
+                self._yolla(oturum, 'hata', kod='yasak_yok', mesaj=f'{ip} yasaklı değil')
+        elif tip != 'merhaba':
+            self._yolla(oturum, 'hata', kod='bilinmeyen_tip', mesaj=f'bilinmeyen mesaj: {tip}')
 
     # bağlantı yaşam döngüsü
     async def baglanti(self, ws):
@@ -133,39 +381,102 @@ class Kopru:
             await ws.kapat(1002)
             return False
         ip = getattr(ws, 'ip', ws.uzak)
-        sayi, engel_bitis = self._hatalar.get(ip, (0, 0.0))
-        if engel_bitis > self._saat():
-            self.log('warn', f'#{oturum.no} {ws.uzak}: engelli adres (çok fazla hatalı token)')
-            await ws.metin_gonder(json_yaz('hata', kod='yetkisiz', mesaj='çok fazla hatalı deneme, '
-                                           f'{int(engel_bitis - self._saat()) + 1} sn sonra tekrar deneyin'))
+        istenen = m.get('rol', 'operator')
+        yonetici = istenen == ADMIN_ROLU
+        sonuc, kullanici, tavan, etiket = self._kimlik_coz(m)
+        yonetici_gecerli = yonetici and sonuc == 'ok'
+        yasak = self.yasaklar.get(ip)
+        if yasak is not None and not yonetici_gecerli:  # doğru yönetici girişi yasağı aşar (kilitlenmesin)
+            yasak.deneme += 1
+            if yasak.deneme == 1 or yasak.deneme % 50 == 0:  # sürekli çalan kapı günlüğü doldurmasın
+                self.log('warn', f'#{oturum.no} {ws.uzak}: yasaklı adres reddedildi ({yasak.deneme}. deneme)')
+            await ws.metin_gonder(json_yaz('hata', kod='yetkisiz', mesaj='bu adres yasaklandı; '
+                                           'yönetici yasağı kaldırana kadar bağlanamaz'))
             await ws.kapat(1008)
             return False
-        if self.token and not hmac.compare_digest(str(m.get('token', '')).encode(), self.token.encode()):
-            sayi += 1
-            if self.hatali_deneme_siniri and sayi >= self.hatali_deneme_siniri:
-                self._hatalar[ip] = (0, self._saat() + self.engel_s)
-                self.log('warn', f'#{oturum.no} {ws.uzak}: {sayi} hatalı token, adres '
-                                 f'{self.engel_s:g} sn engellendi')
+        if sonuc == 'admin_kapali':
+            await ws.metin_gonder(json_yaz('hata', kod='admin_kapali', mesaj='yönetici arayüzü kapalı '
+                                           '(köprü admin_token ile başlatılmamış, yönetici kullanıcı yok)'))
+            await ws.kapat(1008)
+            return False
+        if sonuc in ('iptal', 'kapali'):  # bilinen ama geçersiz anahtar: tahmin değil, ip yasağına sayılmaz
+            ne = kullanici.ad if kullanici else 'ortak token'
+            if sonuc == 'iptal':
+                sebep = 'bu kullanıcının erişimi iptal edildi; yöneticiden yeni QR isteyin'
             else:
-                self._hatalar[ip] = (sayi, 0.0)
-                self.log('warn', f'#{oturum.no} {ws.uzak}: yanlış token, reddedildi')
-            await ws.metin_gonder(json_yaz('hata', kod='yetkisiz', mesaj='token yanlış'))
+                sebep = 'ortak token kapalı; yöneticiden kişisel QR isteyin'
+            anahtar = kullanici.id if kullanici else 'ortak'
+            sayi = self._iptal_denemeleri[anahtar] = self._iptal_denemeleri.get(anahtar, 0) + 1
+            if sayi == 1 or sayi % 50 == 0:
+                self.log('warn', f'#{oturum.no} {ws.uzak}: {ne}: {sebep.split(";")[0]} ({sayi}. deneme)')
+            await ws.metin_gonder(json_yaz('hata', kod='yetkisiz', mesaj=sebep))
+            await ws.kapat(1008)
+            return False
+        if sonuc != 'ok':  # yanlış anahtar: ip başına say, sınırda yasakla
+            sayi = self._hatalar.get(ip, 0) + 1
+            if self.hatali_deneme_siniri and sayi >= self.hatali_deneme_siniri:
+                self.log('warn', f'#{oturum.no} {ws.uzak}: yanlış {etiket} ({sayi}. deneme)')
+                self.yasakla(ip, f'art arda {sayi} hatalı {etiket}', otomatik=True)
+            else:
+                self._hatalar[ip] = sayi
+                self.log('warn', f'#{oturum.no} {ws.uzak}: yanlış {etiket}, reddedildi '
+                                 f'({sayi}/{self.hatali_deneme_siniri or "∞"})')
+            await ws.metin_gonder(json_yaz('hata', kod='yetkisiz', mesaj=f'{etiket} yanlış'))
             await ws.kapat(1008)
             return False
         self._hatalar.pop(ip, None)
         oturum.cihaz = str(m.get('cihaz', '?'))[:40]
-        if m.get('rol', 'operator') == 'operator' and self.operator is None:
+        if kullanici is not None:
+            oturum.kullanici_id, oturum.kullanici_ad = kullanici.id, kullanici.ad
+        if yonetici:
+            oturum.rol = ADMIN_ROLU
+        elif istenen == 'operator' and RUTBE[tavan] >= RUTBE['operator'] and self.operator is None:
             self.operator, oturum.rol = oturum, 'operator'
         else:
             oturum.rol = 'izleyici'
+            if istenen == 'operator' and RUTBE[tavan] < RUTBE['operator']:
+                self.log('info', f'#{oturum.no} {ws.uzak}: operatör istendi ama yetki {tavan}: izleyici olarak bağlandı')
         oturum.son_gelen = self._saat()
         kilit = '🔒' if getattr(ws, 'sifreli', False) else '⚠ şifresiz'
-        self.log('info', f'#{oturum.no} {ws.uzak} ({oturum.cihaz}) bağlandı: {oturum.rol} [{kilit}]')
+        kim = f' [{oturum.kullanici_ad}]' if oturum.kullanici_ad else ''
+        self.log('info', f'#{oturum.no} {ws.uzak} ({oturum.cihaz}){kim} bağlandı: {oturum.rol} [{kilit}]')
         await ws.metin_gonder(json_yaz(
             'hos_geldin', rol=oturum.rol, operator=oturum.rol == 'operator',
+            kullanici=oturum.kullanici_ad, yetki=tavan,
             yer_stt=self.stt is not None, stt_motoru=self.stt_motoru,
             en_uzun_konusma_s=self.en_uzun_konusma_s, sunucu_saati=int(time.time() * 1000)))
+        if yonetici:
+            self._admin_durumu(oturum)
         return True
+
+    def _kimlik_coz(self, m: Dict[str, Any]) -> Tuple[str, Optional[Kullanici], str, str]:
+        """merhaba -> (sonuç, kullanıcı, rol tavanı, hata etiketi)
+
+        sonuç: 'ok' | 'yanlis' | 'iptal' (iptal edilmiş kişisel token) | 'kapali' (ortak token kapalı)
+        | 'admin_kapali'. Rol, istemcinin istediğine değil token'a bağlıdır: istenen yalnızca tavanı aşamaz.
+        """
+        token = str(m.get('token') or '')
+        kullanici = self._kullanici_bul(token)
+        if m.get('rol') == ADMIN_ROLU:
+            anahtar = str(m.get('admin_token') or '')
+            if (self.admin_token and anahtar
+                    and hmac.compare_digest(anahtar.encode(), self.admin_token.encode())):
+                return 'ok', None, 'yonetici', 'yönetici anahtarı'
+            if kullanici is not None and kullanici.iptal:
+                return 'iptal', kullanici, '', 'token'
+            if kullanici is not None and kullanici.rol == 'yonetici':
+                return 'ok', kullanici, 'yonetici', 'token'
+            if not self.admin_token and not any(u.rol == 'yonetici' and not u.iptal
+                                                for u in self.kullanicilar.values()):
+                return 'admin_kapali', None, '', ''
+            return 'yanlis', None, '', 'yönetici anahtarı' if anahtar else 'yönetici yetkisi (token)'
+        if kullanici is not None:
+            return ('iptal', kullanici, '', 'token') if kullanici.iptal else ('ok', kullanici, kullanici.rol, 'token')
+        if not self.token or hmac.compare_digest(token.encode(), self.token.encode()):
+            if self.ortak_token_modu == 'kapali':
+                return 'kapali', None, '', 'token'
+            return 'ok', None, 'operator' if self.ortak_token_modu == 'operator' else 'izleyici', 'token'
+        return 'yanlis', None, '', 'token'
 
     def _oturum_bitti(self, oturum: Oturum, sebep: str):
         if oturum not in self.oturumlar:
@@ -201,7 +512,12 @@ class Kopru:
         if m is None:
             return
         tip = m['tip']
-        if tip == 'ping':
+        if oturum.rol == ADMIN_ROLU:
+            self._admin_mesaj(oturum, m)  # yönetici drone'a komut veremez
+        elif tip in ADMIN_TIPLERI:
+            self.log('warn', f'#{oturum.no} {oturum.ws.uzak}: yetkisiz yönetici komutu ({tip})')
+            self._yolla(oturum, 'hata', kod='admin_gerekli', mesaj='bu işlem için yönetici girişi gerekir')
+        elif tip == 'ping':
             self._yolla(oturum, 'pong', t=m.get('t'))
         elif tip == 'acil_dur':
             self._acil_dur(oturum)

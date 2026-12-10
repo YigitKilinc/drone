@@ -59,6 +59,18 @@ class MissionExecutorNode(Node):
         self.MOD_MAX_DENEME = int(p('mod_max_deneme', 5).value)
         self.OFFBOARD_TOLERANS_S = 2.0  # offboard istendikten sonra geçiş için süre
 
+        # güvenlik limitleri: drone_bringup/config/guvenlik.yaml (verilmezse safety.py varsayılanları)
+        V = DroneSafetyValidator
+        for param, alan in (('max_irtifa', 'MAX_IRTIFA'), ('min_irtifa', 'MIN_UCUS_IRTIFA'),
+                            ('max_adim_mesafe', 'MAX_TEKIL_MESAFE'), ('geofence_yaricap', 'GEOFENCE_YARICAP'),
+                            ('min_batarya', 'MIN_BATARYA'), ('max_bekle_saniye', 'MAX_BEKLEME_SURESI'),
+                            ('min_hiz', 'MIN_HIZ'), ('max_hiz', 'MAX_HIZ'),
+                            ('varsayilan_kalkis_irtifa', 'VARSAYILAN_KALKIS')):
+            setattr(V, alan, float(p(param, float(getattr(V, alan))).value))
+        self.get_logger().info(
+            f"Güvenlik: tavan {V.MAX_IRTIFA:g} m, adım {V.MAX_TEKIL_MESAFE:g} m, "
+            f"geofence {V.GEOFENCE_YARICAP:g} m, hız {V.MIN_HIZ:g}-{V.MAX_HIZ:g} m/s")
+
         # 0. çevrimdışı yer rehberi (yakin_yere_git adayları)
         yer_dosyasi = str(p('yer_dosyasi', _varsayilan_yer_dosyasi()).value)
         if yer_dosyasi and os.path.isfile(yer_dosyasi):

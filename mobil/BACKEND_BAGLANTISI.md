@@ -41,7 +41,7 @@ açılınca değişmez (token değişir, sabit token için `token:=...`).
 
 | Telefon → köprü | Köprü → telefon |
 |---|---|
-| `merhaba {surum, token, rol}` | `hos_geldin {rol, yer_stt, ...}` / `hata {kod: yetkisiz}` |
+| `merhaba {surum, token, rol}` | `hos_geldin {rol, operator, kullanici, yetki, yer_stt, ...}` / `hata {kod: yetkisiz}` |
 | `metin {id, metin, kaynak}` | `komut {id, aciklama}` → `geri_bildirim {id, durum, mesaj}` |
 | `ptt_basla {id, yalnizca_stt}` + ikili ses + `ptt_bitti` | `isleniyor` → `duyuldu {id, metin}` / `anlasilmadi` |
 | `acil_dur` | `geri_bildirim {acil: true, durum: acil_dur \| hata}` |
@@ -58,6 +58,12 @@ açılınca değişmez (token değişir, sabit token için `token:=...`).
 
 İki durumda da metin önce yazı alanına düşer; **gönder**'e basılmadan komut çalışmaz.
 
+`hos_geldin` alanları: `rol` bu oturumun rolü (`operator` / `izleyici` / `admin`), `operator` komut verebilir mi,
+`kullanici` kişisel token'ın sahibinin adı (ortak token ve yönetici anahtarında boş), `yetki` token'ın rolü
+(`yonetici` / `operator` / `izleyici`). Telefon rozette `yetki`'yi, kısıtlarda `rol`'ü kullanır: operatör yetkili
+biri operatör yuvası doluyken `rol: izleyici` alır (rozet "Operatör", komutlar kapalı). Rol değişince köprü
+oturumu 1008 ile kapatır; telefon kendiliğinden yeniden bağlanır ve yeni `hos_geldin` rozeti günceller.
+
 ## Güvenlik
 
 - **TLS (`wss://`):** bağlantı şifrelidir; TLS 1.2+ ve ECDHE şifre takımları.
@@ -68,7 +74,30 @@ açılınca değişmez (token değişir, sabit token için `token:=...`).
 - **Sertifika dosyaları:** `~/.config/drone_telsiz/sertifika.pem`, `anahtar.pem` (izin 600).
   Silinirse yeni sertifika (ve yeni parmak izi) üretilir.
 - **Token:** yanlış token ile bağlanan reddedilir; aynı IP'den art arda 5 yanlış deneme
-  60 sn engellenir (`hatali_deneme_siniri`, `engel_s`).
+  (`hatali_deneme_siniri`, 0 = kapalı) IP'yi **süresiz yasaklar**. Yasak kendiliğinden
+  kalkmaz; yönetici ekranından kaldırılır. Yasaklar `~/.config/drone_telsiz/yasaklar.json`
+  (izin 600) dosyasında saklanır, köprü yeniden başlasa da korunur (`yasak_dosyasi`).
+- **Yönetici (admin):** `merhaba`da `rol: "admin"` ile girilir. İki yolu var: köprü açılışında
+  terminalde basılan **yönetici anahtarı** (`admin_token`, `-p admin_token:=...` ile sabitlenir;
+  ilk kurulum / kurtarma anahtarı) ya da rolü `yonetici` olan bir **kişisel token** (`admin_token`
+  göndermeden). Yönetici drone'a komut veremez ve drone geri bildirimi almaz; günlüğü, yasakları ve
+  kullanıcıları yönetir. Doğru yönetici girişi yasaklı IP'den bile girer (kendini kilitlememek için).
+  Yanlış yönetici girişi de aynı hatalı-deneme sayacına yazılır.
+- **Kişisel kullanıcılar (rol token'a bağlı):** her kullanıcının kendi token'ı vardır. Roller:
+  `yonetici` ≥ `operator` ≥ `izleyici`. Telefonun `merhaba`daki `rol` isteği yalnızca *tavanı aşmadan*
+  uygulanır: izleyici token'ı `operator` isterse izleyici olarak girer. Aynı anda tek operatör kuralı
+  geçerlidir (ikinci operatör-yetkili bağlantı izleyici olur). Kullanıcılar
+  `~/.config/drone_telsiz/kullanicilar.json` (izin 600, token'lar düz metin) dosyasında saklanır ve
+  köprü yeniden başlasa da korunur (`kullanici_dosyasi`). IP'ye bakılmaz.
+  - **İptal** token'ı geçersiz kılar (kayıt kalır), açık oturumları kapatır (komut vermiş operatörse
+    drone durdurulur). İptal edilmiş token ile gelenler IP yasağına **sayılmaz** (tahmin değil).
+  - **Token yenile** eski token'ı öldürür, yenisini üretir, iptali kaldırır.
+  - **Rol değişikliği** açık oturumu kapatır; kullanıcı yeni rolle yeniden bağlanır.
+  - Ban IP'ye, iptal token'a bağlıdır; ikisi ayrı çalışır (yasaklı IP'den geçerli token da girmez;
+    iptal IP yasağı koymaz).
+- **Ortak token geçişi (`ortak_token_modu`):** eski ortak `token`: `izleyici` (varsayılan; komut
+  veremez), `operator` (eski davranış) ya da `kapali` (reddedilir; bu da IP yasağına sayılmaz).
+  Önerilen geçiş: `izleyici` → kişisel kullanıcılar dağıtılınca `kapali`.
 - **Bağlantı sınırı:** aynı anda en çok `en_cok_baglanti` (8) bağlantı; fazlası HTTP 503.
 - **Tek operatör:** komutu yalnızca ilk bağlanan telefon verir; diğerleri *izleyici*dir
   (yalnızca ACİL DUR).

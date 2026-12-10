@@ -16,6 +16,7 @@ dependencies:
   shared_preferences: ^2.3.4
   cupertino_icons: ^1.0.8
   record: ^7.1.2
+  mobile_scanner: ^6.0.2
 
 dev_dependencies:
   flutter_test:

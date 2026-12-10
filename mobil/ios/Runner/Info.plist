@@ -66,6 +66,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Köprü adresini QR kodundan okumak için kamera gerekiyor.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Bas-konuş tuşuyla drone'a sesli komut vermek için mikrofon gerekiyor.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

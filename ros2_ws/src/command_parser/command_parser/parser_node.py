@@ -6,7 +6,7 @@ import rclpy
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from std_msgs.msg import String
+from std_msgs.msg import Empty, String
 
 from .fast_path import acil_mi
 from .komut_cozucu import KomutCozucu
@@ -52,9 +52,15 @@ class ParserNode(Node):
 
         # acil yol llm'i beklemesin, llm cagrilari kilitle sirayla
         self._kilit = threading.Lock()
+        # 'dur' / iptal geldikce artar: llm'i bekleyen ya da o an llm'de olan eski cumleler yayinlanmaz
+        self._nesil = 0
+        self._nesil_kilit = threading.Lock()
         grup = ReentrantCallbackGroup()
         self.create_subscription(String, '/voice/text', self._metin_cb, 10, callback_group=grup)
         self.create_subscription(VoiceText, '/voice/stt', self._ses_cb, 10, callback_group=grup)
+        # telsiz koprusu (ACIL DUR, telsiz koptu, zaman asimi) ve baska kaynaktan gelen 'dur'
+        self.create_subscription(Empty, '/voice/iptal', self._iptal_cb, 10, callback_group=grup)
+        self.create_subscription(CommandList, '/drone/command', self._komut_cb, 10, callback_group=grup)
 
         if llm is not None:
             self._isinma_timer = self.create_timer(
@@ -74,6 +80,19 @@ class ParserNode(Node):
         else:
             self.get_logger().warning(f'LLM ısınma başarısız: {sonuc.hata}')
 
+    def _iptal_et(self, sebep):
+        with self._nesil_kilit:
+            self._nesil += 1
+        self.get_logger().info(f'{sebep}: bekleyen cümleler iptal edildi')
+
+    def _iptal_cb(self, _msg):
+        self._iptal_et('iptal isteği (/voice/iptal)')
+
+    def _komut_cb(self, msg):
+        # kendi yayinladigimiz 'dur' da buraya gelir; nesli artirmak zararsizdir
+        if any(a.komut.lower().strip() == 'dur' for a in msg.adimlar):
+            self._iptal_et(f"dışarıdan 'dur' ({msg.kaynak or '?'})")
+
     def _metin_cb(self, msg):
         self._isle(msg.data)
 
@@ -88,8 +107,17 @@ class ParserNode(Node):
         if acil_mi(normalize(ham)):
             cozum = self.cozucu.coz(ham)
         else:
+            with self._nesil_kilit:
+                nesil = self._nesil
             with self._kilit:
-                cozum = self.cozucu.coz(ham)
+                with self._nesil_kilit:
+                    iptal = nesil != self._nesil
+                cozum = None if iptal else self.cozucu.coz(ham)
+            with self._nesil_kilit:
+                iptal = nesil != self._nesil
+            if iptal:
+                self.get_logger().warning(f'"{ham}" arada dur/iptal geldiği için YAYINLANMADI')
+                return
         t_hazir = self.get_clock().now()
 
         if not cozum.komut_var:

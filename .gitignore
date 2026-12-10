@@ -44,3 +44,9 @@ ros2_ws/src/px4_ros_com/
 secrets*
 .vscode/
 .idea/
+
+# makineye ozel yollar
+scripts/yerel_ayarlar.sh
+
+# QR için proje içi sanal ortam (./baslat.sh qr-kur)
+.qr_venv/

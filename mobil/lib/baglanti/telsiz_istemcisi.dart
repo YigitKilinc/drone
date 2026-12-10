@@ -38,6 +38,7 @@ class TelsizIstemcisi implements TelsizBaglantisi {
     this.pingAraligi = const Duration(seconds: 1),
     this.olumSuresi = const Duration(seconds: 4),
     this.cihazAdi,
+    this.merhabaEk = const {},
   }) : _ozelKanalAcici = kanalAcici;
 
   final KanalAcici? _ozelKanalAcici;
@@ -45,6 +46,9 @@ class TelsizIstemcisi implements TelsizBaglantisi {
   final Duration pingAraligi;
   final Duration olumSuresi;
   final String? cihazAdi;
+
+  /// 'merhaba' mesajına eklenen/üzerine yazılan alanlar (ör. yönetici girişi: rol + admin_token).
+  final Map<String, Object?> merhabaEk;
 
   final _durum = ValueNotifier(BaglantiDurumu.kopuk);
   final _mesajlar = StreamController<Map<String, dynamic>>.broadcast();
@@ -94,6 +98,7 @@ class TelsizIstemcisi implements TelsizBaglantisi {
         'token': adres.token,
         'rol': _izleyici ? 'izleyici' : 'operator',
         'cihaz': cihazAdi ?? _platformAdi(),
+        ...merhabaEk,
       });
       _pingZamanlayici = Timer.periodic(pingAraligi, (_) => _pingAt());
     } catch (e) {

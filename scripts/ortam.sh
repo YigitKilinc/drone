@@ -1,6 +1,9 @@
 # ortak ayarlar
 
 export LLM_DRONE_DIR="${LLM_DRONE_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+# makineye ozel yollar (PX4_DIR, LLAMA_CPP_DIR, MODEL...): scripts/yerel_ayarlar.sh (git'e girmez)
+# shellcheck disable=SC1091
+[ -f "$LLM_DRONE_DIR/scripts/yerel_ayarlar.sh" ] && source "$LLM_DRONE_DIR/scripts/yerel_ayarlar.sh"
 export ROS_DISTRO="${ROS_DISTRO:-lyrical}"
 export PX4_DIR="${PX4_DIR:-$HOME/PX4-Autopilot}"
 export XRCE_AGENT_DIR="${XRCE_AGENT_DIR:-$HOME/Micro-XRCE-DDS-Agent}"
@@ -14,9 +17,14 @@ export PX4_HOME_LAT="${PX4_HOME_LAT:-39.9208}"
 export PX4_HOME_LON="${PX4_HOME_LON:-32.8541}"
 export PX4_HOME_ALT="${PX4_HOME_ALT:-850}"
 
-# PX4 ile uyumlu px4_msgs dali: PX4 hangi surumse ayni release dali (ornek: release/1.16)
-export PX4_VERSION="${PX4_VERSION:-main}"
+# PX4 surumu: projenin test edildigi surum v1.15.0. ros2_ws/src/px4_msgs depoda hazir gelir
+# (executor'in kullandigi mesajlar v1.15.0 ile birebir ayni). "main" yazmayin: en yeni PX4 gelir.
+export PX4_VERSION="${PX4_VERSION:-v1.15.0}"
 export PX4_MSGS_BRANCH="${PX4_MSGS_BRANCH:-$PX4_VERSION}"
+# PX4 v1.15 ile kullanilan Micro XRCE-DDS Agent surumu
+export XRCE_AGENT_VERSION="${XRCE_AGENT_VERSION:-v2.4.2}"
+# llama.cpp: bos = en guncel surum; sorun cikarsa bir etiket verin (ornek: LLAMA_CPP_VERSION=b6500)
+export LLAMA_CPP_VERSION="${LLAMA_CPP_VERSION:-}"
 
 ros_kaynakla() {
   # shellcheck disable=SC1090
@@ -26,3 +34,8 @@ ros_kaynakla() {
     source "$LLM_DRONE_DIR/ros2_ws/install/setup.bash"
   fi
 }
+
+# ~/.local'a kurulan MicroXRCEAgent kendi .so'sunu ~/.local/lib'de arar
+if [ -d "$HOME/.local/lib" ]; then
+  export LD_LIBRARY_PATH="$HOME/.local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi

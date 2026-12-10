@@ -3,7 +3,16 @@
 set -euo pipefail
 
 KOK="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PX4_DIZIN="$KOK/PX4-Autopilot"
+# shellcheck disable=SC1091
+source "$KOK/simulasyon/temiz_ortam.sh"   # snap bulaşmasını temizle, ROS'un gz kütüphanelerini yükle
+# PX4_DIR verilmişse onu, yoksa proje içini, yoksa ~/PX4-Autopilot'u kullan (baslat.sh ile aynı sıra)
+if [ -n "${PX4_DIR:-}" ]; then
+    PX4_DIZIN="$PX4_DIR"
+elif [ -d "$KOK/PX4-Autopilot" ]; then
+    PX4_DIZIN="$KOK/PX4-Autopilot"
+else
+    PX4_DIZIN="$HOME/PX4-Autopilot"
+fi
 KAYNAK="$KOK/simulasyon/worlds/ankara.sdf"
 HEDEF="$PX4_DIZIN/Tools/simulation/gz/worlds/ankara.sdf"
 

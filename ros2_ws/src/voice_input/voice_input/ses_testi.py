@@ -29,7 +29,7 @@ from std_msgs.msg import String
 
 from .etiketler import etiketleri_oku, karsilastir, varsayilan_klasor, yuzdelik
 
-ALANLAR = ('komut', 'metre', 'derece', 'yon', 'enlem', 'boylam', 'tur', 'saniye', 'mps')
+ALANLAR = ('komut', 'metre', 'derece', 'yon', 'enlem', 'boylam', 'tur', 'saniye', 'hiz')
 
 
 class SesTesti(Node):

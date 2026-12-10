@@ -12,7 +12,7 @@ ROS_SRC="source /opt/ros/$ROS_DISTRO/setup.bash && source $LLM_DRONE_DIR/ros2_ws
 
 tmux new-session -d -s $OTURUM -n px4 \
   "cd $PX4_DIR && PX4_HOME_LAT=$PX4_HOME_LAT PX4_HOME_LON=$PX4_HOME_LON PX4_HOME_ALT=$PX4_HOME_ALT HEADLESS=${HEADLESS:-} make px4_sitl gz_x500; bash"
-tmux new-window -t $OTURUM -n agent "MicroXRCEAgent udp4 -p 8888; bash"
+tmux new-window -t $OTURUM -n agent "LD_LIBRARY_PATH=$LD_LIBRARY_PATH MicroXRCEAgent udp4 -p 8888; bash"
 
 if [ "$MOD" = "faz1" ]; then
   tmux new-window -t $OTURUM -n ros "$ROS_SRC && sleep 8 && ros2 launch drone_bringup executor.launch.py; bash"
